@@ -55,6 +55,13 @@ jobs:
           mv "forgejo-krunner-$version.tgz" forgejo-krunner.tgz
           helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 --set buildkit.enabled=true >/dev/null
 
+      - name: Publish OCI chart
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm push forgejo-krunner.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -148,11 +148,17 @@ Issue a server certificate for `buildkit.krunner.svc` and a separate client cert
 ```sh
 kubectl -n krunner create secret generic buildkit-server \
   --from-file="${TLS_DIR:?}/ca.crt" --from-file="$TLS_DIR/tls.crt" --from-file="$TLS_DIR/tls.key"
+kubectl -n krunner-jobs create secret generic buildkit-client \
+  --from-file="$TLS_DIR/ca.crt" --from-file=tls.crt="$TLS_DIR/client.crt" --from-file=tls.key="$TLS_DIR/client.key"
 ```
 
-Repeat the Helm command with `--set buildkit.enabled=true` (or `kubectl apply -k examples/buildkit` for Kustomize). Check readiness with `kubectl -n krunner rollout status deployment/buildkit`. Disabling the builder or uninstalling the chart removes its cache claim.
+Repeat the Helm command with `--set buildkit.enabled=true --set buildkit.clientSecret=buildkit-client`. For Kustomize, apply `kubectl apply -k examples/buildkit` and append `--buildkit-client-secret=buildkit-client` to the plugin arguments in `examples/kubernetes/runner.yaml` before rendering the runner. Check readiness with `kubectl -n krunner rollout status deployment/buildkit`. Disabling the builder or uninstalling the chart removes its cache claim.
 
-To rebuild this project's images, set the Forgejo variable `BUILDKIT_HOST=tcp://buildkit.krunner.svc:1234`, secrets `BUILDKIT_CA`, `BUILDKIT_CERT`, `BUILDKIT_KEY` (PEM client credentials), and `REGISTRY_USER` and `REGISTRY_TOKEN` (package write access). Dispatch [Publish runner images](.forgejo/workflows/images.yml) from a reviewed ref. It prints digest references and does not upgrade the running installation.
+The builder checks the mounted TLS files every minute and restarts after two consecutive mismatches with the startup checksums. A rotation can interrupt running builds.
+
+The client mount is off by default. Enabling it gives **every job on this runner** the client key. Use a dedicated runner and job namespace for trusted builds. The Secret must exist in the job namespace. Only `ca.crt`, `tls.crt` and `tls.key` are projected read-only as `/etc/buildkit/{ca,cert,key}.pem`. Keep the signing key out of both the job namespace and Forgejo. Renew the client Secret before expiry.
+
+To rebuild this project's images, set the Forgejo variable `BUILDKIT_HOST=tcp://buildkit.krunner.svc:1234` and secrets `REGISTRY_USER` and `REGISTRY_TOKEN` (package write access). Dispatch [Publish runner images](.forgejo/workflows/images.yml) from a reviewed ref. It uses `buildctl --tlsdir /etc/buildkit`, prints digest references and does not upgrade the running installation.
 
 </details>
 
@@ -160,7 +166,7 @@ To rebuild this project's images, set the Forgejo variable `BUILDKIT_HOST=tcp://
 
 Push a stable `vX.Y.Z` tag on GitHub. The [release workflow](.github/workflows/release.yml) uses `GITHUB_TOKEN` to publish `ghcr.io/<owner>/forgejo-krunner` and `ghcr.io/<owner>/ci-ubuntu`, then attaches `forgejo-krunner.tgz` to the release. The chart version is the tag without `v`.
 
-On first publication, make both GHCR packages public in their package settings so clusters can pull them without credentials. A public GitHub repository does not automatically make new packages public.
+The same chart is published to `oci://ghcr.io/<owner>/charts/forgejo-krunner`. On first publication, make the chart and both image packages public in GitHub Packages for anonymous installation. A public GitHub repository does not automatically make new packages public.
 
 ## Development
 

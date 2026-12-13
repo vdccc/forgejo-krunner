@@ -22,18 +22,19 @@ func main() {
 	socket := flag.String("socket", "/run/krunner/backend.sock", "private Runner socket")
 	namespace := flag.String("namespace", "", "dedicated namespace for job Pods")
 	image := flag.String("image", "", "ci-ubuntu image pinned by SHA-256 digest")
+	clientSecret := flag.String("buildkit-client-secret", "", "job namespace TLS Secret for trusted BuildKit clients")
 	flag.Parse()
 	if *namespace == "" || !digest.MatchString(*image) {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*socket, *namespace, *image); err != nil {
+	if err := run(*socket, *namespace, *image, *clientSecret); err != nil {
 		slog.Error("plugin stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(socket, namespace, image string) error {
+func run(socket, namespace, image, clientSecret string) error {
 	config, err := rest.InClusterConfig()
 	if err != nil {
 		return fmt.Errorf("load in-cluster credentials: %w", err)
@@ -53,7 +54,7 @@ func run(socket, namespace, image string) error {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	server, err := plugin.New(ctx, config, namespace, image)
+	server, err := plugin.New(ctx, config, namespace, image, clientSecret)
 	if err != nil {
 		return fmt.Errorf("initialize Kubernetes backend: %w", err)
 	}

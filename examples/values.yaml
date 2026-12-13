@@ -9,3 +9,5 @@ jobImage: ''
 pullSecret: ''
 buildkit:
   enabled: false
+  # Mounted in EVERY job. Only set for a dedicated trusted runner.
+  clientSecret: ''

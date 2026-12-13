@@ -14,9 +14,6 @@ jobs:
         shell: bash
         env:
           BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
-          BUILDKIT_CA: ${{ secrets.BUILDKIT_CA }}
-          BUILDKIT_CERT: ${{ secrets.BUILDKIT_CERT }}
-          BUILDKIT_KEY: ${{ secrets.BUILDKIT_KEY }}
           REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: |
@@ -31,16 +28,13 @@ jobs:
           DOCKER_CONFIG=$(mktemp -d /tmp/krunner.XXXXXXXXXX)
           export DOCKER_CONFIG
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          printf '%s\n' "${BUILDKIT_CA:?}" > "$DOCKER_CONFIG/ca.pem"
-          printf '%s\n' "${BUILDKIT_CERT:?}" > "$DOCKER_CONFIG/cert.pem"
-          printf '%s\n' "${BUILDKIT_KEY:?}" > "$DOCKER_CONFIG/key.pem"
           auth=$(printf '%s:%s' "${REGISTRY_USER:?}" "${REGISTRY_TOKEN:?}" | base64 -w0)
           printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$registry" "$auth" > "$DOCKER_CONFIG/config.json"
-          unset auth REGISTRY_USER REGISTRY_TOKEN BUILDKIT_CA BUILDKIT_CERT BUILDKIT_KEY
+          unset auth REGISTRY_USER REGISTRY_TOKEN
 
           publish() {
             local image="$registry/$owner/$2" digest
-            buildctl --addr "$BUILDKIT_HOST" --tlsdir "$DOCKER_CONFIG" build \
+            buildctl --addr "$BUILDKIT_HOST" --tlsdir /etc/buildkit build \
               --frontend dockerfile.v0 --local context=. --local dockerfile=build \
               --opt "filename=$1.Dockerfile" --output "type=image,name=$image:$FORGEJO_SHA,push=true" \
               --metadata-file "$DOCKER_CONFIG/image.json"
