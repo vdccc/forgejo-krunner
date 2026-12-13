@@ -1,4 +1,5 @@
-# Supply these four values at install time. Never put the runner token here.
+# Release archives include both image digests. Source installs must supply them.
+# Keep the runner token in the Kubernetes Secret, not in values.
 forgejoURL: ''
 runnerUUID: ''
 pluginImage: ''

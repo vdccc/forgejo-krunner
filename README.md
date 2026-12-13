@@ -32,13 +32,27 @@ The job image includes Bash, Git, Node.js 24 and `buildctl`. It has a read-only 
 
 ## Install
 
-Use [the Helm chart](examples) on Linux Kubernetes 1.33+ with NetworkPolicy enforcement. It runs one job at a time. No BuildKit server is required.
+Use Helm on Linux Kubernetes 1.33+ with NetworkPolicy enforcement. The chart runs one job at a time. No BuildKit server is required.
 
-1. Create a repository runner in Forgejo. Export `FORGEJO_URL`, `RUNNER_UUID` and `RUNNER_TOKEN` (the runner's own token, not a registration token).
-2. Export `PLUGIN_IMAGE` and `JOB_IMAGE` as full `registry/owner/name@sha256:…` references. If you haven't published the two images yet, expand the instructions below.
+Create a repository runner in Forgejo. Export `FORGEJO_URL`, `RUNNER_UUID` and `RUNNER_TOKEN` (the runner's own token, not a registration token). Keep the token outside Helm:
+
+```sh
+kubectl create namespace krunner
+printf %s "${RUNNER_TOKEN:?}" | kubectl -n krunner create secret generic runner --from-file=token=/dev/stdin
+```
+
+On **Linux amd64**, install the [latest release](https://github.com/vdccc/forgejo-krunner/releases/latest) directly. Each release chart pins both GHCR images by digest. No clone or `helm repo add` needed.
+
+```sh
+helm upgrade --install krunner -n krunner \
+  https://github.com/vdccc/forgejo-krunner/releases/latest/download/forgejo-krunner.tgz \
+  --set-string forgejoURL="${FORGEJO_URL:?}",runnerUUID="${RUNNER_UUID:?}"
+```
+
+Once the runner is online in Forgejo, use `runs-on: ubuntu-latest`. Repeat the Helm command to upgrade. To pin a release, replace `latest/download` with `download/vX.Y.Z`. After rotating the token, run `kubectl -n krunner rollout restart deployment/runner`.
 
 <details>
-<summary>First install? Build and publish both images</summary>
+<summary>Install from source (before the first release or for other architectures)</summary>
 
 Log in to your registry with Docker. Set `REGISTRY_PATH` to the registry and lowercase package owner, without `https://`. Build from a clean checkout for your cluster's architecture.
 
@@ -56,6 +70,10 @@ Use the digest from each `inspect` command:
 ```sh
 export PLUGIN_IMAGE="$REGISTRY_PATH/forgejo-krunner@sha256:…"
 export JOB_IMAGE="$REGISTRY_PATH/ci-ubuntu@sha256:…"
+
+helm upgrade --install krunner ./examples -n krunner \
+  --set-string forgejoURL="$FORGEJO_URL",runnerUUID="$RUNNER_UUID" \
+  --set-string pluginImage="$PLUGIN_IMAGE",jobImage="$JOB_IMAGE"
 ```
 
 </details>
@@ -80,18 +98,6 @@ done
 The [network policy](examples/kubernetes/network.yaml) assumes CoreDNS and public HTTPS. Allow your internal Forgejo endpoint or DNS resolver before installing.
 
 </details>
-
-From the repository root, store the token outside Helm and install:
-
-```sh
-kubectl create namespace krunner
-printf %s "${RUNNER_TOKEN:?}" | kubectl -n krunner create secret generic runner --from-file=token=/dev/stdin
-helm upgrade --install krunner ./examples -n krunner \
-  --set-string forgejoURL="$FORGEJO_URL",runnerUUID="$RUNNER_UUID" \
-  --set-string pluginImage="$PLUGIN_IMAGE",jobImage="$JOB_IMAGE"
-```
-
-Once the runner is online in Forgejo, use `runs-on: ubuntu-latest`. For upgrades, repeat only the Helm command. After rotating the token, run `kubectl -n krunner rollout restart deployment/runner`.
 
 <details>
 <summary>Verify with a two-step workflow</summary>
@@ -120,7 +126,7 @@ jobs:
 <details>
 <summary>Use Kustomize instead of Helm</summary>
 
-Create the `krunner` namespace and token Secret as above, then use `envsubst` and `kubectl` instead of the Helm command:
+From a checkout, create the namespace and token Secret as above. Export `PLUGIN_IMAGE` and `JOB_IMAGE` as full digest references (see the source installation instructions), then run:
 
 ```sh
 envsubst < examples/runner.yml.in | kubectl -n krunner create configmap runner \
@@ -149,6 +155,12 @@ Repeat the Helm command with `--set buildkit.enabled=true` (or `kubectl apply -k
 To rebuild this project's images, set the Forgejo variable `BUILDKIT_HOST=tcp://buildkit.krunner.svc:1234`, secrets `BUILDKIT_CA`, `BUILDKIT_CERT`, `BUILDKIT_KEY` (PEM client credentials), and `REGISTRY_USER` and `REGISTRY_TOKEN` (package write access). Dispatch [Publish runner images](.forgejo/workflows/images.yml) from a reviewed ref. It prints digest references and does not upgrade the running installation.
 
 </details>
+
+## Publishing a release
+
+Push a stable `vX.Y.Z` tag on GitHub. The [release workflow](.github/workflows/release.yml) uses `GITHUB_TOKEN` to publish `ghcr.io/<owner>/forgejo-krunner` and `ghcr.io/<owner>/ci-ubuntu`, then attaches `forgejo-krunner.tgz` to the release. The chart version is the tag without `v`.
+
+On first publication, make both GHCR packages public in their package settings so clusters can pull them without credentials. A public GitHub repository does not automatically make new packages public.
 
 ## Development
 
