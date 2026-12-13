@@ -1,0 +1,28 @@
+{{- if ne .Release.Namespace "krunner" }}
+{{- fail "Install with --namespace krunner" }}
+{{- end }}
+{{- $config := .Files.Get "runner.yml.in" | fromYaml }}
+{{- $connection := $config.server.connections.forgejo }}
+{{- $_ := set $connection "url" (required "Set forgejoURL" .Values.forgejoURL) }}
+{{- $_ := set $connection "uuid" (required "Set runnerUUID" .Values.runnerUUID) }}
+{{- range $name := list "pluginImage" "jobImage" }}
+{{- if not (regexMatch `^[^[:space:]@]+@sha256:[a-f0-9]{64}$` (index $.Values $name)) }}
+{{- fail (printf "Set %s to a full image reference pinned by @sha256 digest" $name) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: runner
+  namespace: krunner
+data:
+  job-image: {{ .Values.jobImage | quote }}
+  config.yml: |
+{{ toYaml $config | indent 4 }}
+---
+{{- $deployment := .Files.Get "kubernetes/runner.yaml" | fromYaml }}
+{{- $pod := $deployment.spec.template }}
+{{- $_ := set (first $pod.spec.initContainers) "image" .Values.pluginImage }}
+{{- $checksum := list $config .Values.jobImage .Values.pullSecret | toJson | sha256sum }}
+{{- $_ := set $pod.metadata "annotations" (dict "checksum/config" $checksum) }}
+{{ toYaml $deployment }}

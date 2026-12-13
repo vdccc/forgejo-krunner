@@ -29,7 +29,7 @@ spec:
           env:
             - name: JOB_IMAGE
               valueFrom:
-                secretKeyRef: {name: runner, key: job-image}
+                configMapKeyRef: {name: runner, key: job-image}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -56,10 +56,16 @@ spec:
         - name: socket
           emptyDir: {}
         - name: config
-          secret:
-            secretName: runner
-            items:
-              - {key: config.yml, path: config.yml}
+          projected:
+            sources:
+              - configMap:
+                  name: runner
+                  items:
+                    - {key: config.yml, path: config.yml}
+              - secret:
+                  name: runner
+                  items:
+                    - {key: token, path: token}
         - name: api
           projected:
             sources:

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: forgejo-krunner
+description: Run trusted Forgejo Actions jobs in ephemeral Kubernetes Pods
+version: 0.1.0
+kubeVersion: '>=1.33.0-0'

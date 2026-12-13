@@ -13,5 +13,5 @@ server:
     forgejo:
       url: "${FORGEJO_URL}"
       uuid: "${RUNNER_UUID}"
-      token: "${RUNNER_TOKEN}"
+      token_url: file:/etc/runner/token
       labels: ["ubuntu-latest:k8s://ubuntu"]
