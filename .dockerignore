@@ -1,4 +1,6 @@
 **
+!LICENSE
+!THIRD_PARTY.md
 !go.mod
 !go.sum
 !cmd/**/*.go

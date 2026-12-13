@@ -17,6 +17,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=buildkit /usr/bin/buildctl /usr/local/bin/buildctl
 COPY --from=build /krunner-job /usr/local/bin/krunner-job
+COPY LICENSE THIRD_PARTY.md /usr/share/licenses/forgejo-krunner/
+COPY --from=build /usr/local/go/LICENSE /usr/share/licenses/forgejo-krunner/LICENSE.go
+COPY --from=node /usr/local/LICENSE /usr/share/licenses/forgejo-krunner/LICENSE.node
+COPY --from=build /usr/share/common-licenses/Apache-2.0 /usr/share/licenses/forgejo-krunner/LICENSE.buildkit
 ENV HOME=/shared/home PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 USER 1000:1000
 CMD ["/bin/sleep", "infinity"]

@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: builder-clients
+  namespace: krunner
+spec:
+  podSelector:
+    matchLabels: {app: buildkit}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: krunner-jobs}
+      ports: [{port: 1234, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: builder-access
+  namespace: krunner-jobs
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: krunner}
+          podSelector:
+            matchLabels: {app: buildkit}
+      ports: [{port: 1234, protocol: TCP}]
