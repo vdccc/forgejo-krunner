@@ -1,14 +1,32 @@
 # forgejo-krunner
 
-Run Forgejo Actions jobs in short-lived Kubernetes Pods. The stock Forgejo Runner talks to a Go plugin over a Unix socket. Each job gets a fresh Ubuntu container; all steps in that job share a workspace. No Docker daemon, privileged job container or host runtime socket is required.
+**Forgejo Actions on Kubernetes. One fresh Ubuntu Pod per job.**
+
+Keep the stock Forgejo Runner. Run every step in the same workspace, then discard it when the job ends. No Docker daemon, privileged job container or host runtime socket required.
+
+```mermaid
+flowchart TD
+    F[Forgejo] -->|Job assignment| R
+    R -->|Logs and status| F
+    subgraph controller[Runner Pod]
+        R[forgejo-runner] -->|gRPC over Unix socket| K[forgejo-krunner]
+    end
+    K -->|Create, exec, delete| A[Kubernetes API]
+    A --> J["Job Pod · Ubuntu + krunner-job"]
+    J -.->|Optional image build over mTLS| B[Rootless BuildKit]
+    B -->|Push image| G[Forgejo Container Registry]
+    B --- C[(Build cache)]
+```
 
 **Experimental. Use only with trusted repositories and reviewed workflows.** A Pod is not a VM. Do not send public fork PRs or arbitrary third-party workflows to this runner. The `ubuntu-latest` label routes work; it does not authorize it.
 
 ## How it works
 
-1. Forgejo Runner **v13.3.0** polls Forgejo, evaluates the workflow and routes `ubuntu-latest:k8s://ubuntu` to the plugin through its experimental `v1alpha` API.
-2. The plugin creates one non-root Pod from a digest-pinned image. Only the plugin receives Kubernetes API credentials. Runner sends files and commands through the plugin, which invokes `krunner-job` over `pods/exec` and streams output and exit status back.
-3. Runner requests deletion at the end of the job. The plugin also sweeps expired or terminal Pods after a restart. The Pod deadline is the shorter of the supplied timeout and 45 minutes.
+Forgejo Runner **v13.3.0** polls Forgejo for work and evaluates the workflow. The label `ubuntu-latest:k8s://ubuntu` routes jobs to the plugin through Runner's experimental `v1alpha` API.
+
+Only the plugin receives Kubernetes API credentials. It starts a non-root Pod from a digest-pinned image and invokes `krunner-job` through `pods/exec` to transfer files, run commands and stream output and exit status back to Runner.
+
+Runner requests deletion when the job ends. The plugin also sweeps expired or terminal Pods after a restart. The Pod deadline is the shorter of the supplied timeout and 45 minutes.
 
 The job image includes Bash, Git, Node.js 24 and `buildctl`. It has a read-only root filesystem, a writable `/shared` workspace and `/tmp`. Bake extra packages into [the image](build/ubuntu.Dockerfile); there is no `sudo` or runtime `apt install`. Workflow image overrides, service containers, added capabilities and Docker actions are unsupported. A separate BuildKit daemon is optional.
 
