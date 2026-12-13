@@ -1,0 +1,61 @@
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish Linux amd64 images
+        shell: bash
+        env:
+          REGISTRY: ghcr.io
+        run: |
+          set -euo pipefail
+          publish() {
+            local image="$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/$2" digest
+            docker buildx build --push --platform linux/amd64 \
+              --file "build/$1.Dockerfile" --tag "$image:$GITHUB_REF_NAME" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --metadata-file "$RUNNER_TEMP/$1.json" .
+            digest=$(jq -er '.["containerimage.digest"]' "$RUNNER_TEMP/$1.json")
+            echo "$3=$image@$digest" >> "$GITHUB_ENV"
+          }
+          publish plugin forgejo-krunner PLUGIN_IMAGE
+          publish ubuntu ci-ubuntu JOB_IMAGE
+
+      - name: Package and validate the Helm chart
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          yq -i '.pluginImage = strenv(PLUGIN_IMAGE) | .jobImage = strenv(JOB_IMAGE)' examples/values.yaml
+          flags=(
+            -n krunner
+            --set-string forgejoURL=https://forgejo.example.org
+            --set-string runnerUUID=00000000-0000-4000-8000-000000000001
+          )
+          helm lint examples "${flags[@]}"
+          helm package examples --version "$version" --app-version "$GITHUB_REF_NAME"
+          mv "forgejo-krunner-$version.tgz" forgejo-krunner.tgz
+          helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 --set buildkit.enabled=true >/dev/null
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" forgejo-krunner.tgz --verify-tag --generate-notes
