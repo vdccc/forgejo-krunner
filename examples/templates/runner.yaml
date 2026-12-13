@@ -22,7 +22,11 @@ data:
 ---
 {{- $deployment := .Files.Get "kubernetes/runner.yaml" | fromYaml }}
 {{- $pod := $deployment.spec.template }}
-{{- $_ := set (first $pod.spec.initContainers) "image" .Values.pluginImage }}
+{{- $plugin := first $pod.spec.initContainers }}
+{{- $_ := set $plugin "image" .Values.pluginImage }}
+{{- with .Values.buildkit.clientSecret }}
+{{- $_ := set $plugin "args" (append $plugin.args (printf "--buildkit-client-secret=%s" .)) }}
+{{- end }}
 {{- $checksum := list $config .Values.jobImage .Values.pullSecret | toJson | sha256sum }}
 {{- $_ := set $pod.metadata "annotations" (dict "checksum/config" $checksum) }}
 {{ toYaml $deployment }}

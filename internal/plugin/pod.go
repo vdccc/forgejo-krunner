@@ -81,3 +81,23 @@ func pod(image string, lifetime time.Duration) *v1.Pod {
 		},
 	}
 }
+
+func mountBuildKitClient(spec *v1.PodSpec, secret string) {
+	const name = "buildkit-client"
+	spec.Volumes = append(spec.Volumes, v1.Volume{
+		Name: name,
+		VolumeSource: v1.VolumeSource{Secret: &v1.SecretVolumeSource{
+			SecretName:  secret,
+			DefaultMode: new(int32(0o440)),
+			Items: []v1.KeyToPath{
+				{Key: "ca.crt", Path: "ca.pem"},
+				{Key: "tls.crt", Path: "cert.pem"},
+				{Key: "tls.key", Path: "key.pem"},
+			},
+		}},
+	})
+	main := &spec.Containers[0]
+	main.VolumeMounts = append(main.VolumeMounts, v1.VolumeMount{
+		Name: name, MountPath: "/etc/buildkit", ReadOnly: true,
+	})
+}

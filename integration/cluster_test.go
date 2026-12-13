@@ -24,6 +24,7 @@ import (
 type cluster struct {
 	t            *testing.T
 	helper, root string
+	clientSecret string
 	removed      chan struct{}
 	mu           sync.Mutex
 	pod          *v1.Pod
@@ -74,11 +75,39 @@ func (k *cluster) create(w http.ResponseWriter, r *http.Request, enc *json.Encod
 	if k.pod != nil || p.Spec.AutomountServiceAccountToken == nil || *p.Spec.AutomountServiceAccountToken {
 		k.t.Error("multiple environments or build Pod with cluster credentials")
 	}
+	k.checkClientCredentials(p.Spec)
 	p.UID = "attempt-1"
 	p.Status.Phase = v1.PodRunning
 	p.Status.ContainerStatuses = []v1.ContainerStatus{{Name: "main", Ready: true}}
 	k.pod = &p
 	_ = enc.Encode(k.pod)
+}
+
+func (k *cluster) checkClientCredentials(spec v1.PodSpec) {
+	for _, v := range spec.Volumes {
+		if v.Secret == nil {
+			continue
+		}
+		if k.clientSecret == "" || v.Secret.SecretName != k.clientSecret {
+			k.t.Errorf("unexpected job credential %q", v.Secret.SecretName)
+			return
+		}
+		paths := map[string]string{"ca.crt": "ca.pem", "tls.crt": "cert.pem", "tls.key": "key.pem"}
+		for _, item := range v.Secret.Items {
+			if paths[item.Key] != item.Path {
+				k.t.Errorf("unexpected client file: %v", item)
+			}
+			delete(paths, item.Key)
+		}
+		for _, m := range spec.Containers[0].VolumeMounts {
+			if m.Name == v.Name && m.MountPath == "/etc/buildkit" && m.ReadOnly && len(paths) == 0 {
+				return
+			}
+		}
+	}
+	if k.clientSecret != "" {
+		k.t.Error("missing read-only buildctl credentials")
+	}
 }
 
 func (k *cluster) stream(w http.ResponseWriter, r *http.Request) {

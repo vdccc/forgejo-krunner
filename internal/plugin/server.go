@@ -30,16 +30,17 @@ type backend struct {
 	rest             rest.Interface
 	config           *rest.Config
 	namespace, image string
+	buildkitSecret   string
 }
 
-func New(ctx context.Context, config *rest.Config, namespace, image string) (*grpc.Server, error) {
+func New(ctx context.Context, config *rest.Config, namespace, image, buildkitSecret string) (*grpc.Server, error) {
 	client, err := core.NewForConfig(config)
 	if err != nil {
 		return nil, err
 	}
 	b := &backend{
 		pods: client.Pods(namespace), rest: client.RESTClient(), config: config,
-		namespace: namespace, image: image,
+		namespace: namespace, image: image, buildkitSecret: buildkitSecret,
 	}
 	s := grpc.NewServer(grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
 		MinTime: 30 * time.Second,
@@ -67,6 +68,9 @@ func (b *backend) Create(ctx context.Context, req *pb.CreateRequest) (*pb.Create
 	}
 
 	p := pod(b.image, ttl)
+	if b.buildkitSecret != "" {
+		mountBuildKitClient(&p.Spec, b.buildkitSecret)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if _, err := b.pods.Create(ctx, p, metav1.CreateOptions{}); err != nil {
