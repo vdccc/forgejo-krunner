@@ -4,16 +4,12 @@ metadata:
   name: krunner-job
   namespace: krunner-jobs
 automountServiceAccountToken: false
-imagePullSecrets:
-  - name: registry
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: runner
   namespace: krunner
-imagePullSecrets:
-  - name: registry
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

@@ -1,0 +1,17 @@
+{{ .Files.Get "kubernetes/namespaces.yaml" }}
+---
+{{ .Files.Get "kubernetes/network.yaml" }}
+{{ range $doc := splitList "\n---\n" (.Files.Get "kubernetes/rbac.yaml") }}
+{{- $resource := fromYaml $doc }}
+{{- if and $.Values.pullSecret (eq $resource.kind "ServiceAccount") }}
+{{- $_ := set $resource "imagePullSecrets" (list (dict "name" $.Values.pullSecret)) }}
+{{- end }}
+---
+{{ toYaml $resource }}
+{{ end }}
+{{ if .Values.buildkit.enabled }}
+---
+{{ .Files.Get "buildkit/buildkit.yaml" }}
+---
+{{ .Files.Get "buildkit/network.yaml" }}
+{{ end }}

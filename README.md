@@ -32,15 +32,18 @@ The job image includes Bash, Git, Node.js 24 and `buildctl`. It has a read-only 
 
 ## Install
 
-You need an existing Forgejo instance, a registry reachable by your nodes, Linux Kubernetes 1.33+ with native sidecars and enforced NetworkPolicy, `kubectl` and `envsubst`. Use dedicated `krunner` and `krunner-jobs` namespaces. The [example](examples/kubernetes) runs one job at a time. Review its network rules first: it assumes CoreDNS and public HTTPS for checkout. Adjust the allowlist for a private Forgejo endpoint or a different DNS setup.
+Use [the Helm chart](examples) on Linux Kubernetes 1.33+ with NetworkPolicy enforcement. It runs one job at a time. No BuildKit server is required.
 
-### 1. Publish the images
+1. Create a repository runner in Forgejo. Export `FORGEJO_URL`, `RUNNER_UUID` and `RUNNER_TOKEN` (the runner's own token, not a registration token).
+2. Export `PLUGIN_IMAGE` and `JOB_IMAGE` as full `registry/owner/name@sha256:…` references. If you haven't published the two images yet, expand the instructions below.
 
-From a trusted workstation logged into your registry, set `REGISTRY_PATH` to the registry and lowercase package owner, without `https://`. Use a clean checkout and build for your cluster's architecture. Docker is only used here for bootstrapping.
+<details>
+<summary>First install? Build and publish both images</summary>
+
+Log in to your registry with Docker. Set `REGISTRY_PATH` to the registry and lowercase package owner, without `https://`. Build from a clean checkout for your cluster's architecture.
 
 ```sh
-set -eu
-: "${REGISTRY_PATH:?}"
+export REGISTRY_PATH=registry.example.org/owner
 tag=$(git rev-parse HEAD)
 docker buildx build --push -f build/plugin.Dockerfile -t "$REGISTRY_PATH/forgejo-krunner:$tag" .
 docker buildx build --push -f build/ubuntu.Dockerfile -t "$REGISTRY_PATH/ci-ubuntu:$tag" .
@@ -48,21 +51,19 @@ docker buildx imagetools inspect "$REGISTRY_PATH/forgejo-krunner:$tag"
 docker buildx imagetools inspect "$REGISTRY_PATH/ci-ubuntu:$tag"
 ```
 
-Set `PLUGIN_IMAGE` and `JOB_IMAGE` to the two full references, respectively, in `registry/owner/name@sha256:…` form using the reported digests. The plugin rejects a tag-only job image.
-
-### 2. Configure the runner
-
-Create a repository-scoped runner in Forgejo. Export `FORGEJO_URL` (the HTTPS instance URL), `RUNNER_UUID` and `RUNNER_TOKEN` (the runner's own token, not a registration token). Keep these values outside the checkout. The [configuration template](examples/runner.yml.in) maps `ubuntu-latest` to `k8s://ubuntu` and puts the work directory under `/shared`.
+Use the digest from each `inspect` command:
 
 ```sh
-set -eu
-: "${FORGEJO_URL:?}" "${RUNNER_UUID:?}" "${RUNNER_TOKEN:?}" "${JOB_IMAGE:?}"
-kubectl apply -f examples/kubernetes/namespaces.yaml
-envsubst < examples/runner.yml.in | kubectl -n krunner create secret generic runner \
-  --from-file=config.yml=/dev/stdin --from-literal=job-image="$JOB_IMAGE"
+export PLUGIN_IMAGE="$REGISTRY_PATH/forgejo-krunner@sha256:…"
+export JOB_IMAGE="$REGISTRY_PATH/ci-ubuntu@sha256:…"
 ```
 
-For private images, provision a `registry` pull Secret in **both** namespaces. Use a Docker config file with read-only registry credentials, not a workstation credential helper. For public images remove `imagePullSecrets` from both accounts in [rbac.yaml](examples/kubernetes/rbac.yaml).
+</details>
+
+<details>
+<summary>Private registry? Add pull credentials</summary>
+
+Add `--set pullSecret=registry` to the Helm command. After Helm creates `krunner-jobs`, run this with `DOCKER_AUTH_FILE` pointing to a read-only Docker config. The Pods will retry image pulls once credentials exist.
 
 ```sh
 for ns in krunner krunner-jobs; do
@@ -71,19 +72,31 @@ for ns in krunner krunner-jobs; do
 done
 ```
 
-### 3. Deploy and run a job
+</details>
 
-Render the manifests, substituting **only** the plugin image. Kubernetes expands `$(JOB_IMAGE)` from the Secret at Pod startup.
+<details>
+<summary>Private Forgejo endpoint or custom DNS?</summary>
+
+The [network policy](examples/kubernetes/network.yaml) assumes CoreDNS and public HTTPS. Allow your internal Forgejo endpoint or DNS resolver before installing.
+
+</details>
+
+From the repository root, store the token outside Helm and install:
 
 ```sh
-set -eu
-export PLUGIN_IMAGE="${PLUGIN_IMAGE:?}"
-kubectl kustomize examples/kubernetes | envsubst '${PLUGIN_IMAGE}' | kubectl apply -f -
-kubectl -n krunner rollout status deployment/runner
-kubectl -n krunner logs deployment/runner -c runner
+kubectl create namespace krunner
+printf %s "${RUNNER_TOKEN:?}" | kubectl -n krunner create secret generic runner --from-file=token=/dev/stdin
+helm upgrade --install krunner ./examples -n krunner \
+  --set-string forgejoURL="$FORGEJO_URL",runnerUUID="$RUNNER_UUID" \
+  --set-string pluginImage="$PLUGIN_IMAGE",jobImage="$JOB_IMAGE"
 ```
 
-Confirm the runner is online in Forgejo. Save this as `.forgejo/workflows/smoke.yml` on the default branch and dispatch it manually. Watch `kubectl -n krunner-jobs get pods -w` to see the Pod start and disappear.
+Once the runner is online in Forgejo, use `runs-on: ubuntu-latest`. For upgrades, repeat only the Helm command. After rotating the token, run `kubectl -n krunner rollout restart deployment/runner`.
+
+<details>
+<summary>Verify with a two-step workflow</summary>
+
+Save this as `.forgejo/workflows/smoke.yml` on the default branch and dispatch it manually. Watch the Pod start and disappear with `kubectl -n krunner-jobs get pods -w`.
 
 ```yaml
 name: Workspace smoke test
@@ -102,9 +115,25 @@ jobs:
           node --version
 ```
 
-For upgrades, update the `runner` Secret and plugin image together. Restart `deployment/runner` if only the Secret changed. Keep Runner pinned until you have tested its plugin API against this backend.
+</details>
 
-## Optional: build and push images
+<details>
+<summary>Use Kustomize instead of Helm</summary>
+
+Create the `krunner` namespace and token Secret as above, then use `envsubst` and `kubectl` instead of the Helm command:
+
+```sh
+envsubst < examples/runner.yml.in | kubectl -n krunner create configmap runner \
+  --from-file=config.yml=/dev/stdin --from-literal=job-image="$JOB_IMAGE"
+kubectl kustomize examples/kubernetes | envsubst '${PLUGIN_IMAGE}' | kubectl apply -f -
+```
+
+For private images add `imagePullSecrets: [{name: registry}]` to both service accounts in [rbac.yaml](examples/kubernetes/rbac.yaml) and supply the pull credentials described above.
+
+</details>
+
+<details>
+<summary>Optional: build and push images from workflows with BuildKit</summary>
 
 The [BuildKit example](examples/buildkit) runs one rootless builder with a 6 GiB cache claim using the default storage class. It needs user namespaces, unconfined AppArmor and seccomp, and disables the BuildKit process sandbox. **Use one builder per trust domain** and isolate it from sensitive workloads. These exceptions are not applied to job Pods.
 
@@ -113,11 +142,13 @@ Issue a server certificate for `buildkit.krunner.svc` and a separate client cert
 ```sh
 kubectl -n krunner create secret generic buildkit-server \
   --from-file="${TLS_DIR:?}/ca.crt" --from-file="$TLS_DIR/tls.crt" --from-file="$TLS_DIR/tls.key"
-kubectl apply -k examples/buildkit
-kubectl -n krunner rollout status deployment/buildkit
 ```
 
+Repeat the Helm command with `--set buildkit.enabled=true` (or `kubectl apply -k examples/buildkit` for Kustomize). Check readiness with `kubectl -n krunner rollout status deployment/buildkit`. Disabling the builder or uninstalling the chart removes its cache claim.
+
 To rebuild this project's images, set the Forgejo variable `BUILDKIT_HOST=tcp://buildkit.krunner.svc:1234`, secrets `BUILDKIT_CA`, `BUILDKIT_CERT`, `BUILDKIT_KEY` (PEM client credentials), and `REGISTRY_USER` and `REGISTRY_TOKEN` (package write access). Dispatch [Publish runner images](.forgejo/workflows/images.yml) from a reviewed ref. It prints digest references and does not upgrade the running installation.
+
+</details>
 
 ## Development
 

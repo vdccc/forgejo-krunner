@@ -1,0 +1,10 @@
+# Supply these four values at install time. Never put the runner token here.
+forgejoURL: ''
+runnerUUID: ''
+pluginImage: ''
+jobImage: ''
+
+# Optional Docker config Secret name, present in both namespaces.
+pullSecret: ''
+buildkit:
+  enabled: false
