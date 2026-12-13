@@ -1,8 +1,12 @@
 # forgejo-krunner
 
-**Forgejo Actions on Kubernetes. One fresh Ubuntu Pod per job.**
+![Forgejo Actions → Kubernetes](assets/banner.svg)
 
-Keep the stock Forgejo Runner. Run every step in the same workspace, then discard it when the job ends. No Docker daemon, privileged job container or host runtime socket required.
+Run each Forgejo Actions job in a fresh Ubuntu Pod with the stock Forgejo Runner. Steps share a workspace until the job ends. No Docker daemon, privileged job container or host runtime socket required.
+
+**Experimental. Use only with trusted repositories and reviewed workflows.** A Pod is not a VM. Do not send public fork PRs or arbitrary third-party workflows to this runner. The `ubuntu-latest` label routes work; it does not authorize it.
+
+## How it works
 
 ```mermaid
 flowchart TD
@@ -17,10 +21,6 @@ flowchart TD
     B -->|Push image| G[Forgejo Container Registry]
     B --- C[(Build cache)]
 ```
-
-**Experimental. Use only with trusted repositories and reviewed workflows.** A Pod is not a VM. Do not send public fork PRs or arbitrary third-party workflows to this runner. The `ubuntu-latest` label routes work; it does not authorize it.
-
-## How it works
 
 Forgejo Runner **v13.3.0** polls Forgejo for work and evaluates the workflow. The label `ubuntu-latest:k8s://ubuntu` routes jobs to the plugin through Runner's experimental `v1alpha` API.
 

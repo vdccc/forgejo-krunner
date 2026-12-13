@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="180" viewBox="0 0 1080 180" role="img" aria-labelledby="title">
+  <title id="title">Forgejo Actions → Kubernetes</title>
+  <defs>
+    <linearGradient id="ground">
+      <stop stop-color="#301f1b"/>
+      <stop offset=".5" stop-color="#111621"/>
+      <stop offset="1" stop-color="#102447"/>
+    </linearGradient>
+    <linearGradient id="flow">
+      <stop stop-color="#ff9853"/>
+      <stop offset="1" stop-color="#75b7ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="180" rx="20" fill="url(#ground)"/>
+  <g fill="none" stroke="#ff9853" stroke-width="7">
+    <path d="M65 70v40m0-4c0-23 42-9 42-36"/>
+    <circle cx="65" cy="60" r="10"/>
+    <circle cx="107" cy="60" r="10"/>
+    <circle cx="65" cy="120" r="10"/>
+  </g>
+  <g font-family="DejaVu Sans, sans-serif" font-size="42" font-weight="700" letter-spacing="-1.6" fill="#fff">
+    <text x="142" y="105">Forgejo Actions</text>
+    <text x="739" y="105">Kubernetes</text>
+  </g>
+  <path fill="url(#flow)" d="M511 82h69V61l40 29-40 29V98h-69z"/>
+  <g transform="translate(674 90)" stroke="#75b7ff" stroke-width="5" fill="none" stroke-linejoin="round">
+    <path d="M0-43 34-27 42 10 19 39H-19L-42 10-34-27Z" fill="#15366a"/>
+    <circle r="24"/>
+    <path d="M0-32V0L25-20M31 7 0 0 14 29M-14 29 0 0-31 7M-25-20 0 0" stroke-linecap="round"/>
+    <circle r="6" fill="#15366a"/>
+  </g>
+</svg>
