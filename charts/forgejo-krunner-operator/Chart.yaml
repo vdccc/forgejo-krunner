@@ -1,0 +1,8 @@
+apiVersion: v2
+name: forgejo-krunner-operator
+description: Provision isolated repository runners for Forgejo Actions
+type: application
+version: 0.1.0
+kubeVersion: '>=1.33.0-0'
+sources:
+  - https://github.com/vdccc/forgejo-krunner

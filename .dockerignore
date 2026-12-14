@@ -4,5 +4,6 @@
 !go.mod
 !go.sum
 !cmd/**/*.go
+!api/**/*.go
 !internal/**/*.go
 **/*_test.go

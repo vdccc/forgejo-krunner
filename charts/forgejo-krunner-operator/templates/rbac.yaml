@@ -1,0 +1,183 @@
+{{- $name := include "krunner.name" . -}}
+{{- $cred := default .Release.Namespace .Values.credentialNamespace -}}
+# The plugin gets this role only through a RoleBinding in its jobs namespace.
+# The operator can delegate this role but is not itself granted pods/exec.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: krunner-job-manager
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+rules:
+  - apiGroups: [krunner.vdccc.github.io]
+    resources: [forgejoinstances]
+    verbs: [get, list, watch]
+  - apiGroups: [krunner.vdccc.github.io]
+    resources: [forgejoinstances/status]
+    verbs: [get, patch, update]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [resourcequotas, serviceaccounts]
+    verbs: [list, watch, create]
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    resourceNames: [single-job]
+    verbs: [get, update, patch, delete]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    resourceNames: [krunner-job]
+    verbs: [get, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [list, watch, create]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    resourceNames: [jobs{{ if .Values.buildkit.enabled }}, buildkit{{ end }}]
+    verbs: [get, update, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [list, watch, create]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    resourceNames: [job-manager]
+    verbs: [get, update, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [krunner-job-manager]
+    verbs: [bind]
+  # Destination namespaces are created dynamically. Kubernetes cannot constrain
+  # create by resourceNames. Direct reads and changes are restricted by name.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames:
+      - krunner-pull
+      {{- if .Values.buildkit.enabled }}
+      - buildkit-client
+      - buildkit-server
+      {{- end }}
+    verbs: [get, update, patch, delete]
+  {{- if .Values.buildkit.enabled }}
+  - apiGroups: [""]
+    resources: [services, persistentvolumeclaims]
+    verbs: [list, watch, create]
+  - apiGroups: [""]
+    resources: [services, persistentvolumeclaims]
+    resourceNames: [buildkit]
+    verbs: [get, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [buildkit]
+    verbs: [get, update, patch, delete]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace | quote }}
+{{- range $ns := uniq (concat (list $.Release.Namespace $cred) $.Values.runnerNamespaces) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns | quote }}
+rules:
+  {{- if eq $ns $.Release.Namespace }}
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+  {{- if $.Values.leaderElect }}
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update]
+  {{- end }}
+  {{- end }}
+  {{- if eq $ns $cred }}
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create, delete]
+  {{- if $.Values.buildkit.enabled }}
+  - apiGroups: [cert-manager.io]
+    resources: [issuers, certificates]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [delete]
+  {{- end }}
+  {{- end }}
+  {{- if has $ns $.Values.runnerNamespaces }}
+  - apiGroups: [krunner.vdccc.github.io]
+    resources: [forgejorunners]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [krunner.vdccc.github.io]
+    resources: [forgejorunners/status]
+    verbs: [get, patch, update]
+  - apiGroups: [krunner.vdccc.github.io]
+    resources: [forgejorunners/finalizers]
+    verbs: [update]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, update, patch, delete]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [get, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns | quote }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $.Release.Namespace | quote }}
+{{- end }}

@@ -32,6 +32,8 @@ The job image includes Bash, Git, Node.js 24 and `buildctl`. It has a read-only 
 
 ## Install
 
+To manage independent runners as Kubernetes resources, use the [operator chart](charts/forgejo-krunner-operator/README.md) and [migration guide](docs/operator-migration.md). The installation below is the original per-runner chart.
+
 Use Helm on Linux Kubernetes 1.33+ with NetworkPolicy enforcement. The chart runs one job at a time. No BuildKit server is required.
 
 Create a repository runner in Forgejo. Export `FORGEJO_URL`, `RUNNER_UUID` and `RUNNER_TOKEN` (the runner's own token, not a registration token). Keep the token outside Helm:
