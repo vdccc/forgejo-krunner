@@ -54,6 +54,8 @@ jobs:
           helm package examples --version "$version" --app-version "$GITHUB_REF_NAME"
           mv "forgejo-krunner-$version.tgz" forgejo-krunner.tgz
           helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 --set buildkit.enabled=true >/dev/null
+          helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 \
+            --set buildkit.enabled=true,buildkit.certManager.enabled=true >/dev/null
 
       - name: Publish OCI chart
         env:

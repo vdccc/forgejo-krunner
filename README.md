@@ -95,7 +95,7 @@ done
 <details>
 <summary>Private Forgejo endpoint or custom DNS?</summary>
 
-The [network policy](examples/kubernetes/network.yaml) assumes CoreDNS and public HTTPS. Allow your internal Forgejo endpoint or DNS resolver before installing.
+The [network policy](examples/kubernetes/network.yaml) assumes CoreDNS and public HTTPS. To reach a private endpoint or custom resolver, pass additional Kubernetes NetworkPolicy egress rules in `extraJobEgress`. They apply to all job Pods.
 
 </details>
 
@@ -143,7 +143,11 @@ For private images add `imagePullSecrets: [{name: registry}]` to both service ac
 
 The [BuildKit example](examples/buildkit) runs one rootless builder with a 6 GiB cache claim using the default storage class. It needs user namespaces, unconfined AppArmor and seccomp, and disables the BuildKit process sandbox. **Use one builder per trust domain** and isolate it from sensitive workloads. These exceptions are not applied to job Pods.
 
-Issue a server certificate for `buildkit.krunner.svc` and a separate client certificate from a dedicated CA. Set `TLS_DIR` to the directory containing the CA certificate, server certificate and server key. Never give the server key to a workflow.
+**Helm with cert-manager:** repeat the install command with `--set buildkit.enabled=true,buildkit.certManager.enabled=true`. The chart creates a dedicated namespaced CA, server and client certificates, and mounts the client credentials in every job. To use an existing dedicated CA Issuer named `buildkit` in `krunner`, also set `buildkit.certManager.createCA=false`. Do not set `buildkit.clientSecret` in managed mode.
+
+The initial sync Job waits for issuance. An hourly CronJob copies renewed credentials. The sync account can get and patch only `krunner-jobs/buildkit-client`; it cannot read the CA signing key. Check `kubectl -n krunner get certificates,jobs` and back up the `buildkit-ca` Secret securely. Do not enable managed issuance over existing manually managed resources with the same names.
+
+**Manual TLS:** issue a server certificate for `buildkit.krunner.svc` and a separate client certificate from a dedicated CA. Set `TLS_DIR` to the directory containing the CA certificate, server certificate and server key. Never give the server key to a workflow.
 
 ```sh
 kubectl -n krunner create secret generic buildkit-server \
@@ -156,7 +160,7 @@ Repeat the Helm command with `--set buildkit.enabled=true --set buildkit.clientS
 
 The builder checks the mounted TLS files every minute and restarts after two consecutive mismatches with the startup checksums. A rotation can interrupt running builds.
 
-The client mount is off by default. Enabling it gives **every job on this runner** the client key. Use a dedicated runner and job namespace for trusted builds. The Secret must exist in the job namespace. Only `ca.crt`, `tls.crt` and `tls.key` are projected read-only as `/etc/buildkit/{ca,cert,key}.pem`. Keep the signing key out of both the job namespace and Forgejo. Renew the client Secret before expiry.
+The client mount is off by default. Enabling it gives **every job on this runner** the client key. Use a dedicated runner and job namespace for trusted builds. Only `ca.crt`, `tls.crt` and `tls.key` are projected read-only as `/etc/buildkit/{ca,cert,key}.pem`. Keep the signing key out of both the job namespace and Forgejo. With manual TLS, renew both Secrets before expiry.
 
 To rebuild this project's images, set the Forgejo variable `BUILDKIT_HOST=tcp://buildkit.krunner.svc:1234` and secrets `REGISTRY_USER` and `REGISTRY_TOKEN` (package write access). Dispatch [Publish runner images](.forgejo/workflows/images.yml) from a reviewed ref. It uses `buildctl --tlsdir /etc/buildkit`, prints digest references and does not upgrade the running installation.
 

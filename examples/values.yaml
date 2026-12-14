@@ -7,7 +7,14 @@ jobImage: ''
 
 # Optional Docker config Secret name, present in both namespaces.
 pullSecret: ''
+# Additional NetworkPolicy egress rules for jobs reaching private services.
+extraJobEgress: []
 buildkit:
   enabled: false
   # Mounted in EVERY job. Only set for a dedicated trusted runner.
   clientSecret: ''
+  # Issue and copy client credentials instead of supplying clientSecret.
+  certManager:
+    enabled: false
+    # Set false to use an existing dedicated Issuer named buildkit in krunner.
+    createCA: true

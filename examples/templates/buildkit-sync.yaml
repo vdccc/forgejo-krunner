@@ -1,0 +1,105 @@
+{{- if .Values.buildkit.certManager.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildkit-sync
+  namespace: krunner
+data:
+  sync.py: |
+{{ .Files.Get "buildkit/sync.py" | indent 4 }}
+---
+# Pre-create the destination so the sync account never needs Secret creation rights.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: buildkit-client
+  namespace: krunner-jobs
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: buildkit-sync
+  namespace: krunner
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: buildkit-sync
+  namespace: krunner-jobs
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [buildkit-client]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: buildkit-sync
+  namespace: krunner-jobs
+subjects:
+  - {kind: ServiceAccount, name: buildkit-sync, namespace: krunner}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: buildkit-sync
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: buildkit-sync-{{ .Release.Revision }}
+  namespace: krunner
+spec:
+{{ include "krunner.syncSpec" . | indent 2 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: buildkit-sync
+  namespace: krunner
+spec:
+  schedule: "17 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+{{ include "krunner.syncSpec" . | indent 6 }}
+{{- end }}
+
+{{- define "krunner.syncSpec" -}}
+backoffLimit: 3
+activeDeadlineSeconds: 300
+template:
+  spec:
+    serviceAccountName: buildkit-sync
+    restartPolicy: Never
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 65532
+      runAsGroup: 65532
+      seccompProfile: {type: RuntimeDefault}
+    containers:
+      - name: sync
+        image: docker.io/library/python:3.14-alpine@sha256:fc403c2c50f4565c87acd31ec1c134cd3bbd7819a35f3018307515d7ed1f6c86
+        command: [python, -I, /sync/sync.py]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+          - {name: script, mountPath: /sync, readOnly: true}
+          - {name: client, mountPath: /client, readOnly: true}
+    volumes:
+      - name: script
+        configMap: {name: buildkit-sync}
+      - name: client
+        # Kubelet waits for issuance before starting the first sync.
+        secret:
+          secretName: buildkit-client
+          items:
+            - {key: ca.crt, path: ca.crt}
+            - {key: tls.crt, path: tls.crt}
+            - {key: tls.key, path: tls.key}
+{{- end }}

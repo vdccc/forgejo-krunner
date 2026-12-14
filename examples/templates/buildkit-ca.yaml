@@ -1,0 +1,40 @@
+{{- if and .Values.buildkit.certManager.enabled .Values.buildkit.certManager.createCA }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: buildkit-bootstrap
+  namespace: krunner
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: buildkit-ca
+  namespace: krunner
+spec:
+  isCA: true
+  commonName: Forgejo KRunner BuildKit CA
+  secretName: buildkit-ca
+  duration: 87600h # 10 years
+  renewBefore: 4320h # 180 days
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Never
+  usages:
+    - cert sign
+    - crl sign
+  issuerRef:
+    name: buildkit-bootstrap
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: buildkit
+  namespace: krunner
+spec:
+  ca:
+    secretName: buildkit-ca
+{{- end }}
