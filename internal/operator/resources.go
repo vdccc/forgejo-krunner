@@ -327,8 +327,33 @@ func (s *state) syncBuilder() error {
 	if err = s.applyAll([]client.Object{serverSecret, clientSecret, dep}); err != nil {
 		return err
 	}
-	if err = s.available(dep); err != nil {
+	// Read the claim after creating its consumer: WaitForFirstConsumer
+	// storage classes cannot bind until the builder can be scheduled.
+	rollout := s.available(dep)
+	var p *pending
+	if rollout != nil && (!errors.As(rollout, &p) || p.reason != "RollingOut") {
+		return rollout
+	}
+	var claim corev1.PersistentVolumeClaim
+	if err := s.reader.Get(s.ctx, client.ObjectKey{Namespace: cfg.Namespace, Name: "buildkit"}, &claim); err != nil {
 		return err
+	}
+	if err := s.check(&claim); err != nil {
+		return err
+	}
+	switch claim.Status.Phase {
+	case corev1.ClaimLost:
+		return blocked("CacheVolumeLost", "BuildKit PVC lost its volume; preserve the claim and check the PV and CSI recovery")
+	case corev1.ClaimBound:
+		if claim.DeletionTimestamp == nil {
+			break
+		}
+		fallthrough
+	default:
+		return wait("CachePending", "Waiting for BuildKit PVC binding; check the claim, builder Pod scheduling and storage provisioner")
+	}
+	if rollout != nil {
+		return rollout
 	}
 	f.Status.BuildKitEndpoint = "tcp://" + buildkit.ServiceName(cfg) + "." + cfg.Namespace + ".svc:1234"
 	return nil

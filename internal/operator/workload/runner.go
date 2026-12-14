@@ -12,6 +12,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// RevisionAnnotation identifies the current runner Pod template.
+const RevisionAnnotation = "krunner.vdccc.github.io/revision"
+
 // Upgrade the pinned daemon together with the plugin contract tests.
 const runnerImage = "data.forgejo.org/forgejo/runner:13.3.0@sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015"
 
@@ -57,7 +60,7 @@ func RunnerResources(c Config) []client.Object {
 		MinReadySeconds: 10, ProgressDeadlineSeconds: new(int32(3000)),
 		Selector: &metav1.LabelSelector{MatchLabels: selector},
 		Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{
-			Labels: maps.Clone(selector), Annotations: map[string]string{"krunner.vdccc.github.io/revision": revision},
+			Labels: maps.Clone(selector), Annotations: map[string]string{RevisionAnnotation: revision},
 		}, Spec: runnerPod(c)},
 	}}
 	return []client.Object{account(c.meta(ns, name), c.RunnerPullSecret), config, policy, dep}

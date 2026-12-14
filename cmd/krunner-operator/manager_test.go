@@ -188,6 +188,50 @@ func TestManagerExistingSecretIsolation(t *testing.T) {
 			t.Fatalf("missing deny-by-default/DNS/custom egress in %s", jobs)
 		}
 	}
+	// envtest provides a real API and real chart permissions, but not a
+	// scheduler or kubelet. Supply their status to exercise the controller.
+	d, err := deployment(blue)
+	must(t, err)
+	p := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: d.Name + "-test", Namespace: d.Namespace, Labels: d.Spec.Template.Labels, Annotations: d.Spec.Template.Annotations,
+			OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: d.Name + "-example", UID: "test-rs", Controller: new(true)}},
+		},
+		Spec: *d.Spec.Template.Spec.DeepCopy(),
+	}
+	must(t, cl.Create(ctx, p))
+	p.Status.Phase = corev1.PodPending
+	p.Status.InitContainerStatuses = []corev1.ContainerStatus{{
+		Name: "plugin", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "raw-error-must-not-leak"}},
+	}}
+	must(t, cl.Status().Update(ctx, p))
+	checkBlue := func(want string) {
+		t.Helper()
+		waitFor(t, ctx, want, func() error {
+			var f api.ForgejoRunner
+			if err := cl.Get(ctx, client.ObjectKeyFromObject(blue), &f); err != nil {
+				return err
+			}
+			c := meta.FindStatusCondition(f.Status.Conditions, "Ready")
+			if c == nil || c.Reason != want {
+				return fmt.Errorf("runner not reporting %s: %v", want, c)
+			}
+			if strings.Contains(c.Message, "raw-error-must-not-leak") {
+				t.Fatal("runner status copied a raw container error")
+			}
+			return nil
+		})
+	}
+	checkBlue("ImagePullBlocked")
+	d, err = deployment(blue)
+	must(t, err)
+	d.Status = appsv1.DeploymentStatus{ObservedGeneration: d.Generation, Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, AvailableReplicas: 1}
+	p.Status.Phase = corev1.PodRunning
+	p.Status.InitContainerStatuses = nil
+	must(t, cl.Status().Update(ctx, p))
+	must(t, cl.Status().Update(ctx, d))
+	checkBlue("Available")
+
 	waitFor(t, ctx, "repository outside the administrator grant", func() error {
 		var f api.ForgejoRunner
 		if err := cl.Get(ctx, client.ObjectKeyFromObject(denied), &f); err != nil {

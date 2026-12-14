@@ -19,10 +19,13 @@ inspect Pod events and permissions; don't grant runner authors Secret access.
 | `InvalidCredentials` / `IdentityInUse` | Check the control namespace, nonempty `token`, approved Secret name and UUID. Stop a legacy daemon; if another CR owns this identity, retire that CR and wait for deletion or choose a separate identity. Do not copy its Secret. |
 | `InvalidAPICredential` / `RegistrationRejected` | Restore the Secret's `token` key in the credential namespace, verify owner access, repository scope and Actions settings. Correct the grant or token, not the generated runner credentials. |
 | `ForgejoUnavailable` / `InvalidCA` | Check HTTPS, the trusted base URL, API reachability from the operator, repository access and [CA trust](#network-and-trust). |
-| `RollingOut` / `ImagePullBackOff` / `InvalidPullSecret` | Inspect events in the namespace named by the condition. Check Linux amd64 capacity, published digest, registry access and [pull Secrets](#network-and-trust). |
+| `RunnerUnschedulable` | Inspect scheduling events for the named Pod. Check available Linux amd64 nodes, taints and resource requests. |
+| `ImagePullBlocked` / `InvalidPullSecret` | Check the named runner or plugin container, the published digest, registry access and [pull Secrets](#network-and-trust). |
+| `ContainerStartupFailed` / `ContainerRestarting` | Check events for missing Secret or ConfigMap projections; for repeated restarts use `kubectl -n <namespace> logs <pod> -c <container> --previous`. |
+| `ReplicaCreationFailed` / `RolloutStalled` / `RollingOut` | Describe the named Deployment and inspect events in its namespace. Check quota and admission rules for replica creation; for a stalled builder also check Pod events, image pulls and rootless worker support. |
 | `ReconcileFailed` | Check the condition message, namespace quotas, admission policy, operator permissions, referenced resources and immutable PVC fields. |
 | `OwnershipConflict` / `NamespaceReplaced` | Compare recorded UIDs with live objects. Do not relabel or delete a foreign object. Resolve the name collision with its owner before retrying. |
-| `Ready=True` but queued job | Confirm the daemon is online in Forgejo, the bare `runs-on` label matches and the single slot is free. Check job events, quota and pull errors. If smoke passes but checkout fails, check job egress and trust. |
+| `Ready=True` but queued job | Kubernetes readiness is not a Forgejo heartbeat. Confirm the daemon is online in Forgejo, the bare `runs-on` label matches and the single slot is free. Check job events, quota and pull errors. If smoke passes but checkout fails, check job egress and trust. |
 
 ## Registration and rotation
 
@@ -82,17 +85,23 @@ push credential.
   rotation reissue both leaves under the same dedicated CA. Client-only
   renewal needs no rollout; server or CA changes may drain and restart the
   builder. Never copy the CA private key to jobs.
-- **`InvalidStorage` / `CacheConfigurationRejected` / Pending claim:** use
-  a positive quantity. In `status.builderNamespace` inspect PVC `buildkit`
-  and Pod events. Check StorageClass, quota, permissions, RWO provisioning
-  and rootless worker support. With `WaitForFirstConsumer`, check scheduling
-  and certificates too. A larger `spec.resources.requests.storage` is only a
-  request. Check `status.capacity.storage` and the mounted filesystem before
-  relying on the space. Verify expansion support first. If an edit is
+- **`CachePending` / `CacheVolumeLost`:** inspect PVC `buildkit` and Pod
+  events in `status.builderNamespace`. Check the StorageClass, quota and RWO
+  provisioner. With `WaitForFirstConsumer` the builder is created before
+  binding, so check its scheduling too. If the PVC reports a lost volume,
+  preserve the claim; have the storage administrator check the PV and
+  recover from the original backing volume or a backup. The operator does
+  not replace a lost claim.
+- **`InvalidStorage` / `CacheConfigurationRejected`:** use a positive
+  quantity. A larger `spec.resources.requests.storage` is only a request.
+  Check `status.capacity.storage` and the mounted filesystem before relying
+  on the space. Verify expansion support first. If an edit is
   rejected, preserve the existing builder and claim. Restore the claim's
   class and accepted request, then resolve the storage error. For a stalled
   expansion check the CSI driver and cluster's recovery rules. Changing class
   or physically shrinking the volume requires a separate migration.
+  `BuildKitReady` and the advertised endpoint reflect the desired builder
+  configuration; a rejected edit does not stop the last working builder.
 - **Keep the cache:** set `spec.buildKit.retainCache: true` and confirm
   `status.buildKit.retainCache` **before removing** `spec.buildKit`. Deleting
   with the builder still configured uses the current retention setting.

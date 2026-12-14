@@ -181,11 +181,34 @@ func TestManagerBuildKit(t *testing.T) {
 		})
 		return current.Generation
 	}
+	// A consumer is created even before the claim binds (needed for
+	// WaitForFirstConsumer), but the daemon must not start yet.
+	waitReason("CachePending")
+	var cache corev1.PersistentVolumeClaim
+	must(t, cl.Get(ctx, builder, &cache))
+	uid := cache.UID
+	setCachePhase := func(phase corev1.PersistentVolumeClaimPhase) {
+		t.Helper()
+		must(t, cl.Get(ctx, builder, &cache))
+		cache.Status.Phase = phase
+		must(t, cl.Status().Update(ctx, &cache))
+	}
+	setCachePhase(corev1.ClaimBound)
 	builderGen := available(builder)
 	runnerGen := available(runner)
 	waitReason("Available")
 	if !meta.IsStatusConditionTrue(f.Status.Conditions, "BuildKitReady") || f.Status.BuildKitEndpoint != "tcp://buildkit."+names.Builder+".svc:1234" {
 		t.Fatal("missing builder endpoint or ready condition")
+	}
+	setCachePhase(corev1.ClaimLost)
+	waitReason("CacheVolumeLost")
+	if c := meta.FindStatusCondition(f.Status.Conditions, "BuildKitReady"); c == nil || c.Status != metav1.ConditionFalse || c.Reason != "CacheVolumeLost" || f.Status.BuildKitEndpoint != "" {
+		t.Fatalf("advertised unhealthy builder: %+v", f.Status)
+	}
+	setCachePhase(corev1.ClaimBound)
+	waitReason("Available")
+	if cache.UID != uid {
+		t.Fatal("lost cache diagnosis replaced its claim")
 	}
 	cli.Data = issue(cli.Name, x509.ExtKeyUsageClientAuth).Data
 	must(t, cl.Update(ctx, cli))
@@ -209,12 +232,16 @@ func TestManagerBuildKit(t *testing.T) {
 			return cl.Update(ctx, &current)
 		})
 	}
-	// Invalid edits must not replace the cache, even when it is unbound.
-	var cache corev1.PersistentVolumeClaim
-	must(t, cl.Get(ctx, builder, &cache))
-	uid := cache.UID
+	// Invalid edits must not replace the cache or stop a working builder.
 	edit(func(spec *api.ForgejoRunnerSpec) { spec.BuildKit.StorageClassName = new("slow") })
 	waitReason("CacheConfigurationRejected")
+	if c := meta.FindStatusCondition(f.Status.Conditions, "BuildKitReady"); c == nil || c.Status != metav1.ConditionFalse || c.Reason != "CacheConfigurationRejected" || f.Status.BuildKitEndpoint != "" {
+		t.Fatalf("advertised unreconciled builder configuration: %+v", f.Status)
+	}
+	must(t, cl.Get(ctx, builder, &d))
+	if d.Generation != builderGen || *d.Spec.Replicas != 1 {
+		t.Fatal("invalid cache edit changed the running builder")
+	}
 	must(t, cl.Get(ctx, builder, &cache))
 	if cache.UID != uid || cache.Spec.StorageClassName == nil || *cache.Spec.StorageClassName != "fast" {
 		t.Fatal("invalid class edit replaced the cache")

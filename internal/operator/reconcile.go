@@ -123,7 +123,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	var p *pending
 	switch {
 	case err == nil:
-		s.condition("Ready", true, "Available", "Runner deployment is available")
+		s.condition("Ready", true, "Available", "Runner deployment is available; verify the Forgejo heartbeat and workflow separately")
 	case errors.As(err, &p):
 		s.condition("Ready", false, p.reason, p.message)
 		result.RequeueAfter = p.delay
@@ -214,7 +214,9 @@ func (s *state) sync() error {
 	if bk := f.Spec.BuildKit; bk != nil {
 		if bk.CacheSize != "" {
 			if q, err := resource.ParseQuantity(bk.CacheSize); err != nil || q.Sign() <= 0 {
-				return blocked("InvalidStorage", "Provide a positive cache size")
+				err := blocked("InvalidStorage", "Provide a positive cache size")
+				s.builderUnavailable(err)
+				return err
 			}
 		}
 		s.builder.CacheSize = bk.CacheSize
@@ -251,7 +253,7 @@ func (s *state) sync() error {
 	}
 	if s.config.BuildKitOn {
 		if err := s.syncBuilder(); err != nil {
-			s.condition("BuildKitReady", false, "Pending", "Waiting for builder and validated TLS")
+			s.builderUnavailable(err)
 			return err
 		}
 		s.condition("BuildKitReady", true, "Available", "Builder is available with verified credentials")
@@ -276,17 +278,6 @@ func (s *state) ensureCredentials() error {
 		return err
 	}
 	s.condition("CredentialsReady", true, "Configured", "Runner credential is available")
-	return nil
-}
-
-func (s *state) available(dep *appsv1.Deployment) error {
-	var d appsv1.Deployment
-	if err := s.reader.Get(s.ctx, client.ObjectKeyFromObject(dep), &d); err != nil {
-		return err
-	}
-	if d.Generation != d.Status.ObservedGeneration || d.Status.AvailableReplicas != 1 || d.Status.UpdatedReplicas != 1 {
-		return wait("RollingOut", "Waiting for Deployment "+dep.Namespace+"/"+dep.Name+"; check Pod scheduling, image pulls and events")
-	}
 	return nil
 }
 
