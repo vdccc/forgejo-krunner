@@ -24,7 +24,14 @@ data:
 {{- $pod := $deployment.spec.template }}
 {{- $plugin := first $pod.spec.initContainers }}
 {{- $_ := set $plugin "image" .Values.pluginImage }}
-{{- with .Values.buildkit.clientSecret }}
+{{- $client := .Values.buildkit.clientSecret }}
+{{- if .Values.buildkit.certManager.enabled }}
+{{- if or $client (not .Values.buildkit.enabled) }}
+{{- fail "Managed certificates require buildkit.enabled=true and an empty buildkit.clientSecret" }}
+{{- end }}
+{{- $client = "buildkit-client" }}
+{{- end }}
+{{- with $client }}
 {{- $_ := set $plugin "args" (append $plugin.args (printf "--buildkit-client-secret=%s" .)) }}
 {{- end }}
 {{- $checksum := list $config .Values.jobImage .Values.pullSecret | toJson | sha256sum }}

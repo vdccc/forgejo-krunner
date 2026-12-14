@@ -1,0 +1,45 @@
+{{- if .Values.buildkit.certManager.enabled }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: buildkit-server
+  namespace: krunner
+spec:
+  secretName: buildkit-server
+  duration: 2160h # 90 days
+  renewBefore: 720h # 30 days
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  dnsNames:
+    - buildkit.krunner.svc
+    - buildkit.krunner.svc.cluster.local
+  usages:
+    - digital signature
+    - server auth
+  issuerRef:
+    name: buildkit
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: buildkit-client
+  namespace: krunner
+spec:
+  secretName: buildkit-client
+  commonName: forgejo-krunner
+  duration: 2160h # 90 days
+  renewBefore: 720h # 30 days
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - client auth
+  issuerRef:
+    name: buildkit
+    kind: Issuer
+{{- end }}
