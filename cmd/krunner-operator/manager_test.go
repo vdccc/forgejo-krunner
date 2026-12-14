@@ -141,8 +141,6 @@ func TestManagerExistingSecretIsolation(t *testing.T) {
 		ref := &api.ExistingSecretRef{Name: secret}
 		if ns == "blue" {
 			s.Data["uuid"] = []byte(uuid)
-		} else {
-			ref.UUID = uuid
 		}
 		must(t, cl.Create(ctx, s))
 		f := &api.ForgejoRunner{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},

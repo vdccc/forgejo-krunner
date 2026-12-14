@@ -76,17 +76,17 @@ func networkPolicy(cfg Config) *networkingv1.NetworkPolicy {
 	}
 }
 
+// Let BuildKit size GC thresholds from the filesystem backing the PVC.
+const cacheRoot = "/home/user/.local/share/buildkit"
+
 // Deployment uses the existing rootless image and Recreate for the RWO cache.
 // buildkitd reads TLS at startup. The controller changes revision after drain,
 // rather than restarting an in-progress build via a Secret checksum probe.
 func Deployment(cfg Config, revision string, replicas int32) *appsv1.Deployment {
-	if cfg.Image == "" {
-		cfg.Image = DefaultImage
-	}
 	pod := corev1.PodSpec{
 		AutomountServiceAccountToken: new(false),
 		EnableServiceLinks:           new(false),
-		NodeSelector:                 map[string]string{corev1.LabelOSStable: "linux"},
+		NodeSelector:                 map[string]string{corev1.LabelOSStable: "linux", corev1.LabelArchStable: "amd64"},
 		SecurityContext: &corev1.PodSecurityContext{
 			RunAsNonRoot: new(true), RunAsUser: new(int64(1000)), RunAsGroup: new(int64(1000)), FSGroup: new(int64(1000)),
 		},
@@ -97,7 +97,7 @@ func Deployment(cfg Config, revision string, replicas int32) *appsv1.Deployment 
 				"--addr=tcp://0.0.0.0:1234", "--tlscacert=/tls/ca.crt",
 				"--tlscert=/tls/tls.crt", "--tlskey=/tls/tls.key",
 				"--oci-worker-no-process-sandbox", "--oci-worker-gc=true",
-				"--oci-worker-gc-keepstorage=1000,1000,4000",
+				"--root=" + cacheRoot,
 			},
 			SecurityContext: &corev1.SecurityContext{
 				SeccompProfile:  &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined},
@@ -111,7 +111,7 @@ func Deployment(cfg Config, revision string, replicas int32) *appsv1.Deployment 
 				TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(1234)},
 			}},
 			VolumeMounts: []corev1.VolumeMount{
-				{Name: "cache", MountPath: "/home/user/.local/share/buildkit"},
+				{Name: "cache", MountPath: cacheRoot},
 				{Name: "tls", MountPath: "/tls", ReadOnly: true},
 			},
 		}},

@@ -25,6 +25,9 @@ func (s *state) ca(name string) ([]byte, error) {
 	}
 	var src corev1.ConfigMap
 	if err := s.reader.Get(s.ctx, client.ObjectKey{Namespace: s.CredentialNamespace, Name: name}, &src); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, blocked("InvalidCA", "Restore the instance CA ConfigMap with ca.crt in the credential namespace")
+		}
 		return nil, err
 	}
 	data := []byte(src.Data["ca.crt"])
@@ -58,10 +61,10 @@ func (s *state) credentials() error {
 }
 
 func (s *state) invalidIdentity() error {
-	if err := s.drain(); err != nil {
+	if err := s.pause(); err != nil {
 		return err
 	}
-	return blocked("InvalidCredentials", "Runner Secret is missing or does not match the approved identity")
+	return blocked("InvalidCredentials", "Restore the runner Secret with its token and approved identity; check the UUID and Secret ownership")
 }
 
 func (s *state) existing() error {
@@ -74,15 +77,12 @@ func (s *state) existing() error {
 		}
 		return err
 	}
-	key := ref.TokenKey
-	if key == "" {
-		key = "token"
-	}
-	uuid := strings.TrimSpace(string(sec.Data["uuid"]))
-	if uuid == "" {
-		uuid = ref.UUID
-	}
-	if uuid == "" || uuid != s.config.RunnerUUID || (ref.UUID != "" && ref.UUID != uuid) || len(sec.Data[key]) == 0 || sec.DeletionTimestamp != nil || sec.Labels[workload.OwnerLabel] != "" {
+	uuid := s.config.RunnerUUID
+	// A legacy token-only Secret uses the administrator-approved UUID. A
+	// supplied identity, including an empty field, must never override it.
+	given, hasUUID := sec.Data["uuid"]
+	if uuid == "" || (hasUUID && strings.TrimSpace(string(given)) != uuid) ||
+		strings.TrimSpace(string(sec.Data["token"])) == "" || sec.DeletionTimestamp != nil || sec.Labels[workload.OwnerLabel] != "" {
 		return s.invalidIdentity()
 	}
 	reg := f.Status.Registration
@@ -108,14 +108,13 @@ func (s *state) existing() error {
 	} else if err != nil {
 		return err
 	} else if s.check(&held) != nil || held.DeletionTimestamp != nil {
-		if err := s.drain(); err != nil {
+		if err := s.pause(); err != nil {
 			return err
 		}
 		// A competing CR can relinquish this credential without our CR changing.
-		return &pending{"IdentityInUse", "Another runner holds this UUID", time.Minute}
+		return &pending{"IdentityInUse", "Delete the duplicate or wait for the other runner to release its UUID; retrying", time.Minute}
 	}
 	s.config.TokenSecret = ref.Name
-	s.config.TokenKey = key
 	s.config.Revision += string(sec.UID) + "/" + sec.ResourceVersion
 	return nil
 }
@@ -123,13 +122,20 @@ func (s *state) existing() error {
 func (s *state) remote(reg *api.RegistrationStatus) (*forgejoapi.Client, error) {
 	var pat corev1.Secret
 	if err := s.reader.Get(s.ctx, client.ObjectKey{Namespace: s.CredentialNamespace, Name: reg.InstanceCredentialSecretName}, &pat); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, blocked("InvalidAPICredential", "Restore the API Secret with a token key in the operator credential namespace")
+		}
 		return nil, err
 	}
 	ca, err := s.ca(reg.CAConfigMapName)
 	if err != nil {
 		return nil, err
 	}
-	return forgejoapi.New(s.runner.Status.BaseURL, string(pat.Data["token"]), ca)
+	c, err := forgejoapi.New(s.runner.Status.BaseURL, string(pat.Data["token"]), ca)
+	if err != nil {
+		return nil, blocked("InvalidAPICredential", "Check the API Secret token, trusted URL and CA bundle")
+	}
+	return c, nil
 }
 
 func (s *state) managed() error {
@@ -166,7 +172,7 @@ func (s *state) managed() error {
 		}
 		reg.RepoID, err = c.RepositoryID(s.ctx, f.Spec.Repository)
 		if err != nil {
-			return err
+			return &pending{"ForgejoUnavailable", "Check Forgejo connectivity, CA and repository API access; retrying", time.Minute}
 		}
 		// Commit intent with optimistic concurrency before the only non-idempotent
 		// operation. A crash or lost response always enters the recovery path.
@@ -223,7 +229,7 @@ func (s *state) managed() error {
 			}
 			hits, e := c.FindAttempt(s.ctx, f.Spec.Repository, reg.Attempt)
 			if e != nil {
-				return e
+				return &pending{"ForgejoUnavailable", "Check Forgejo connectivity and Actions API access; retrying the recorded attempt lookup", time.Minute}
 			}
 			if len(hits) != 1 || hits[0].RepoID != reg.RepoID {
 				return blocked("RegistrationUncertain", "Cannot prove registration outcome; inspect Forgejo before incrementing credentialRevision")
@@ -248,13 +254,21 @@ func (s *state) retire(reg *api.RegistrationStatus, rotating bool) error {
 	f := s.runner
 	var i api.ForgejoInstance
 	err := s.reader.Get(s.ctx, client.ObjectKey{Name: f.Spec.InstanceRef}, &i)
+	if apierrors.IsNotFound(err) {
+		return blocked("CleanupBlocked", "Instance missing: restore its name and URL, verify remote cleanup, then have an admin annotate the instance with "+orphanAnnotation+"="+string(f.UID))
+	}
 	if err != nil {
 		return err
 	}
-	if i.UID != f.Status.InstanceUID || i.Spec.BaseURL != f.Status.BaseURL {
-		return blocked("CleanupBlocked", "Instance identity has changed; verify ownership before cleanup")
+	if i.Spec.BaseURL != f.Status.BaseURL {
+		return blocked("CleanupBlocked", "Restore the original instance URL before cleanup")
 	}
+	// A replacement instance can acknowledge manual cleanup, but can never
+	// authorize API requests for a previous instance or bypass a rotation.
 	if rotating || i.Annotations[orphanAnnotation] != string(f.UID) {
+		if i.UID != f.Status.InstanceUID {
+			return blocked("CleanupBlocked", "Instance replaced: verify remote cleanup, then have an admin annotate the instance with "+orphanAnnotation+"="+string(f.UID))
+		}
 		c, err := s.remote(reg)
 		if err != nil {
 			return err
@@ -284,5 +298,8 @@ func (s *state) retire(reg *api.RegistrationStatus, rotating bool) error {
 			}
 		}
 	}
-	return s.remove(&corev1.Secret{ObjectMeta: s.ownedMeta(f.Namespace, reg.CredentialSecretName)})
+	if rotating {
+		return s.remove(&corev1.Secret{ObjectMeta: s.ownedMeta(f.Namespace, reg.CredentialSecretName)})
+	}
+	return nil
 }

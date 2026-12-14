@@ -59,7 +59,7 @@ func newFixture(t *testing.T) *fixture {
 		Spec: api.ForgejoInstanceSpec{BaseURL: "https://forgejo.example", Grants: []api.RepositoryGrant{{Repository: "team/project", Namespaces: []string{"team"}, ExistingRunners: []api.ExistingRunnerGrant{{Namespace: "team", SecretName: "old", UUID: uuid}}, APITokenSecretName: "api"}}}}
 	f := &api.ForgejoRunner{ObjectMeta: metav1.ObjectMeta{Name: "ci", Namespace: "team", UID: "runner-uid", Generation: 1}, Spec: api.ForgejoRunnerSpec{InstanceRef: i.Name, Repository: "team/project", Registration: api.RegistrationSpec{ExistingSecret: &api.ExistingSecretRef{Name: "old"}}}}
 	token := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "team", UID: "user"}, Data: map[string][]byte{"uuid": []byte(uuid), "token": []byte("private-runner-token")}}
-	c := assigning{fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(i, f).WithObjects(i, f, token).Build()}
+	c := assigning{fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(f).WithObjects(i, f, token).Build()}
 	return &fixture{Reconciler: &Reconciler{Client: c, Reader: c, RunnerNamespaces: []string{"team"}, CredentialNamespace: "operator", PluginImage: "pinned-plugin", JobImage: "pinned-job"}, t: t, ctx: t.Context(), req: ctrl.Request{NamespacedName: client.ObjectKeyFromObject(f)}, names: workload.NamesFor(f.Namespace, f.Name, f.UID)}
 }
 
@@ -163,12 +163,18 @@ func TestCannotTakeOverNamespace(t *testing.T) {
 }
 
 func TestManagedIdentity(t *testing.T) {
-	for _, mode := range []string{"normal", "lost-response", "rejected", "delete"} {
+	for _, mode := range []string{"normal", "lost-response", "rejected", "delete", "instance-first", "offline"} {
 		t.Run(mode, func(t *testing.T) {
 			x := newFixture(t)
-			var creates, deletes atomic.Int32
+			var creates, deletes, calls atomic.Int32
+			var offline atomic.Bool
 			var marker atomic.Value
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if offline.Load() {
+					http.Error(w, "do-not-echo", http.StatusServiceUnavailable)
+					return
+				}
 				if r.Header.Get("Authorization") != "token api-only" {
 					t.Error("wrong credential")
 					w.WriteHeader(401)
@@ -257,7 +263,13 @@ func TestManagedIdentity(t *testing.T) {
 			if f.Status.Registration.RunnerID != 42 {
 				t.Fatal(f.Status)
 			}
-			if mode == "delete" {
+			deleting := mode == "delete" || mode == "instance-first" || mode == "offline"
+			before := calls.Load()
+			if deleting {
+				if mode == "instance-first" {
+					x.must(x.Delete(x.ctx, i))
+				}
+				offline.Store(mode == "offline")
 				x.must(x.Delete(x.ctx, f))
 			} else {
 				f.Spec.CredentialRevision++
@@ -275,11 +287,49 @@ func TestManagedIdentity(t *testing.T) {
 			x.must(x.Get(x.ctx, client.ObjectKeyFromObject(pod), pod))
 			pod.Finalizers = nil
 			x.must(x.Update(x.ctx, pod))
-			x.run()
-			if deletes.Load() != 1 {
-				t.Fatal("did not deregister after drain")
-			}
-			if mode == "delete" {
+			f = x.run()
+			if deleting {
+				if calls.Load() != before || f.Status.Registration == nil || f.Status.Registration.RunnerID != 42 {
+					t.Fatal("lost the journal or contacted Forgejo before local cleanup")
+				}
+				for _, obj := range []client.Object{
+					&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: x.names.Jobs}},
+					&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.Namespace, Name: f.Status.Registration.CredentialSecretName}},
+					&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: f.Namespace, Name: x.names.Runner}},
+					&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: x.names.Jobs, Name: "job-manager"}},
+				} {
+					if !apierrors.IsNotFound(x.Get(x.ctx, client.ObjectKeyFromObject(obj), obj)) {
+						t.Fatalf("local resource still present: %T", obj)
+					}
+				}
+				if mode != "delete" {
+					f = x.run()
+					ready := meta.FindStatusCondition(f.Status.Conditions, "Ready")
+					if ready.Reason != "CleanupBlocked" || strings.Contains(ready.Message, "do-not-echo") || f.Status.Registration == nil {
+						t.Fatal("need actionable redacted cleanup status and durable journal")
+					}
+					offline.Store(false)
+				}
+				if mode == "instance-first" {
+					i = &api.ForgejoInstance{ObjectMeta: metav1.ObjectMeta{Name: "forge"}, Spec: i.Spec}
+					x.must(x.Create(x.ctx, i))
+					x.run()
+					i.Annotations = map[string]string{orphanAnnotation: "other-runner-uid"}
+					x.must(x.Update(x.ctx, i))
+					x.run()
+					i.Annotations[orphanAnnotation] = string(f.UID)
+					i.Spec.BaseURL = "https://different.invalid"
+					x.must(x.Update(x.ctx, i))
+					x.run()
+					i.Spec.BaseURL = f.Status.BaseURL
+					x.must(x.Update(x.ctx, i))
+					_, err := x.Reconcile(x.ctx, x.req)
+					x.must(err)
+					if calls.Load() != before || !apierrors.IsNotFound(x.Get(x.ctx, x.req.NamespacedName, &api.ForgejoRunner{})) {
+						t.Fatal("replacement instance may only acknowledge manual cleanup")
+					}
+					return
+				}
 				for range 4 {
 					_, err := x.Reconcile(x.ctx, x.req)
 					x.must(err)
@@ -288,6 +338,9 @@ func TestManagedIdentity(t *testing.T) {
 					t.Fatal("failed managed cleanup")
 				}
 				return
+			}
+			if deletes.Load() != 1 {
+				t.Fatal("did not deregister after drain")
 			}
 			x.run()
 			if creates.Load() != 2 {
@@ -309,10 +362,10 @@ func TestRetainBuilderClaim(t *testing.T) {
 	x.must(s.applyAll(buildkit.Infrastructure(s.builder)))
 	x.must(s.apply(buildkit.Deployment(s.builder, "rev", 1)))
 	x.must(s.apply(&corev1.Secret{ObjectMeta: s.ownedMeta(ns.Name, buildkit.ServerDestinationName(s.builder))}))
-	if err := s.revoke(); err == nil {
+	if err := s.quarantine(s.builder, false); err == nil {
 		t.Fatal("expected wait while scaling revoked builder")
 	}
-	x.must(s.revoke())
+	x.must(s.quarantine(s.builder, false))
 	var d appsv1.Deployment
 	x.must(x.Get(x.ctx, client.ObjectKey{Namespace: ns.Name, Name: "buildkit"}, &d))
 	if *d.Spec.Replicas != 0 {
@@ -363,6 +416,10 @@ func TestDuplicateExistingIdentity(t *testing.T) {
 	if reason := meta.FindStatusCondition(x.run().Status.Conditions, "Ready").Reason; reason != "IdentityInUse" {
 		t.Fatal(reason)
 	}
+	other := workload.NamesFor(duplicate.Namespace, duplicate.Name, duplicate.UID)
+	if !apierrors.IsNotFound(x.Get(x.ctx, client.ObjectKey{Name: other.Jobs}, &corev1.Namespace{})) {
+		t.Fatal("allocated job resources before claiming the identity")
+	}
 	if *x.deployment().Spec.Replicas != 1 {
 		t.Fatal("conflict stopped original runner")
 	}
@@ -397,5 +454,112 @@ func TestRepairDrift(t *testing.T) {
 	x.must(x.Get(x.ctx, key, &policy))
 	if len(policy.Spec.Egress) == 0 || len(policy.Spec.Egress[0].To) == 0 {
 		t.Fatal("egress drift not repaired")
+	}
+}
+
+func TestImportPreflight(t *testing.T) {
+	x := newFixture(t)
+	x.EnableBuildKit = true
+	i := x.instance()
+	i.Spec.Grants[0].AllowBuildKit = true
+	x.must(x.Update(x.ctx, i))
+	f := x.run()
+	f.Spec.BuildKit = &api.BuildKitSpec{}
+	x.must(x.Update(x.ctx, f))
+	key := client.ObjectKey{Namespace: f.Namespace, Name: "old"}
+	var secret corev1.Secret
+	x.must(x.Get(x.ctx, key, &secret))
+	for _, data := range []map[string][]byte{
+		{"token": []byte(" ")},
+		{"token": []byte("valid"), "uuid": []byte("wrong")},
+		{"token": []byte("valid"), "uuid": {}},
+	} {
+		secret.Data = data
+		x.must(x.Update(x.ctx, &secret))
+		f = x.run()
+		if meta.FindStatusCondition(f.Status.Conditions, "Ready").Reason != "InvalidCredentials" || f.Status.Registration != nil {
+			t.Fatal("invalid import accepted")
+		}
+		for _, ns := range []string{x.names.Jobs, x.names.Builder} {
+			if !apierrors.IsNotFound(x.Get(x.ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{})) {
+				t.Fatalf("allocated %s before verifying identity", ns)
+			}
+		}
+	}
+	secret.Data = map[string][]byte{"token": []byte("valid")}
+	x.must(x.Update(x.ctx, &secret))
+	f.Spec.BuildKit = nil
+	x.must(x.Update(x.ctx, f))
+	if f = x.run(); f.Status.Registration == nil || f.Status.Registration.UUID != uuid {
+		t.Fatal("token-only import did not use the administrator-approved UUID")
+	}
+}
+
+func TestRetentionAtDelete(t *testing.T) {
+	x := newFixture(t)
+	x.EnableBuildKit = true
+	f := x.run()
+	cfg := buildkit.Config{Namespace: x.names.Builder, PKINamespace: "operator", OwnerUID: string(f.UID), JobsNamespace: x.names.Jobs}
+	ns := buildkit.Namespace(cfg)
+	x.must(x.Create(x.ctx, ns))
+	for _, obj := range buildkit.Infrastructure(cfg) {
+		x.must(x.Create(x.ctx, obj))
+	}
+	f.Status.BuilderNamespace, f.Status.BuilderNamespaceUID = ns.Name, ns.UID
+	f.Status.BuildKit = &api.BuildKitSpec{}
+	x.must(x.Status().Update(x.ctx, f))
+	// No reconciliation between enabling retention, suspending, and deleting.
+	f.Spec.BuildKit = &api.BuildKitSpec{RetainCache: true}
+	f.Spec.Suspend = true
+	x.must(x.Update(x.ctx, f))
+	x.must(x.Delete(x.ctx, f))
+	for range 3 {
+		_, err := x.Reconcile(x.ctx, x.req)
+		x.must(err)
+	}
+	if !apierrors.IsNotFound(x.Get(x.ctx, x.req.NamespacedName, &api.ForgejoRunner{})) {
+		t.Fatal("failed to finish retained deletion")
+	}
+	x.must(x.Get(x.ctx, client.ObjectKey{Name: ns.Name}, ns))
+	x.must(x.Get(x.ctx, client.ObjectKey{Namespace: ns.Name, Name: "buildkit"}, &corev1.PersistentVolumeClaim{}))
+}
+
+func TestManagedBuilderPreflight(t *testing.T) {
+	x := newFixture(t)
+	x.EnableBuildKit = true
+	i := x.instance()
+	i.Spec.Grants[0].AllowBuildKit = true
+	x.must(x.Update(x.ctx, i))
+	f := x.run()
+	f.Spec.Registration = api.RegistrationSpec{Managed: true}
+	f.Spec.BuildKit = &api.BuildKitSpec{}
+	x.must(x.Update(x.ctx, f))
+	f = x.run()
+	if meta.FindStatusCondition(f.Status.Conditions, "Ready").Reason != "InvalidAPICredential" || f.Status.Registration != nil || f.Status.JobNamespaceUID != "" || f.Status.BuilderNamespaceUID != "" {
+		t.Fatal("allocated resources before checking the administrator API Secret")
+	}
+}
+
+func TestTerminatingJobsNeverRecreatePolicy(t *testing.T) {
+	x := newFixture(t)
+	x.run()
+	f := x.run()
+	var ns corev1.Namespace
+	x.must(x.Get(x.ctx, client.ObjectKey{Name: x.names.Jobs}, &ns))
+	ns.Finalizers = []string{"example.org/simulate-gc"}
+	x.must(x.Update(x.ctx, &ns))
+	x.must(x.Delete(x.ctx, f))
+	x.run() // drain
+	x.run() // request namespace deletion
+	key := client.ObjectKey{Namespace: ns.Name, Name: "jobs"}
+	var policy netv1.NetworkPolicy
+	x.must(x.Get(x.ctx, key, &policy))
+	if len(policy.Spec.Egress)+len(policy.Spec.Ingress) != 0 || len(policy.Spec.PolicyTypes) != 2 {
+		t.Fatal("live job network not quarantined")
+	}
+	x.must(x.Delete(x.ctx, &policy))
+	f = x.run()
+	if meta.FindStatusCondition(f.Status.Conditions, "Ready").Reason != "DeletingNamespace" || !apierrors.IsNotFound(x.Get(x.ctx, key, &policy)) {
+		t.Fatal("must not recreate a policy while the job namespace is terminating")
 	}
 }

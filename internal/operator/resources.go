@@ -3,10 +3,12 @@ package operator
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/vdccc/forgejo-krunner/internal/operator/buildkit"
 	"github.com/vdccc/forgejo-krunner/internal/operator/workload"
@@ -16,6 +18,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -105,6 +108,9 @@ func mapsContained(wanted, have map[string]string) bool {
 func (s *state) applyAll(objs []client.Object) error {
 	for _, obj := range objs {
 		if err := s.apply(obj); err != nil {
+			if _, cache := obj.(*corev1.PersistentVolumeClaim); cache && (apierrors.IsInvalid(err) || apierrors.IsForbidden(err)) {
+				return &pending{"CacheConfigurationRejected", "Keep the PVC; restore its storage class and a valid size. Check storage permissions, quota, CSI and PVC events; retrying", time.Minute}
+			}
 			return err
 		}
 	}
@@ -224,6 +230,9 @@ func (s *state) pullCredentials() error {
 		}
 		var auth corev1.Secret
 		if err := s.reader.Get(s.ctx, client.ObjectKey{Namespace: s.CredentialNamespace, Name: s.grant.JobPullSecret}, &auth); err != nil {
+			if apierrors.IsNotFound(err) {
+				return blocked("InvalidPullSecret", "Restore the Docker registry Secret in the operator credential namespace")
+			}
 			return err
 		}
 		if auth.Type != corev1.SecretTypeDockerConfigJson || !json.Valid(auth.Data[corev1.DockerConfigJsonKey]) {
@@ -242,8 +251,10 @@ func (s *state) pullCredentials() error {
 func (s *state) syncBuilder() error {
 	cfg := s.builder
 	f := s.runner
-	if f.Status.BuilderNamespace == "" {
-		// Persist cache policy even if interrupted during namespace creation.
+	checkpoint := f.Status.BuildKit == nil || f.Status.BuilderNamespace == ""
+	f.Status.BuildKit = f.Spec.BuildKit.DeepCopy()
+	if checkpoint {
+		// Checkpoint even when re-enabling a previously retained builder.
 		f.Status.BuilderNamespace = cfg.Namespace
 		if err := s.Status().Update(s.ctx, f); err != nil {
 			return err
@@ -339,10 +350,38 @@ func (s *state) recordedNamespace(name string, uid types.UID) (bool, error) {
 	if ns.UID != uid {
 		return false, blocked("NamespaceReplaced", "Cannot modify a replaced namespace")
 	}
-	return true, nil
+	// A terminating namespace is already being cleaned up. Do not try to
+	// recreate a deny policy after namespace teardown has removed it.
+	return ns.DeletionTimestamp == nil, nil
 }
 
-func (s *state) revoke() error {
+// Stop the daemon before withdrawing the plugin's access. Preserve the
+// existing UUID claim while paused so another CR cannot start this identity.
+func (s *state) pause() error {
+	if err := s.drain(); err != nil {
+		return err
+	}
+	if err := s.revokeJobs(); err != nil {
+		return err
+	}
+	if s.runner.Spec.BuildKit == nil {
+		return s.removeBuilder()
+	}
+	st := &s.runner.Status
+	if st.BuildKit != nil && st.BuilderNamespaceUID != "" {
+		if !s.EnableBuildKit {
+			return blocked("CleanupBlocked", "Restore BuildKit permissions to quarantine this builder")
+		}
+		if err := s.quarantine(s.builder, false); err != nil {
+			return err
+		}
+		st.BuildKitEndpoint = ""
+		s.condition("BuildKitReady", false, "Stopped", "Builder stopped, cache preserved")
+	}
+	return nil
+}
+
+func (s *state) revokeJobs() error {
 	st := &s.runner.Status
 	ns := s.config.Names.Jobs
 	ok, err := s.recordedNamespace(ns, st.JobNamespaceUID)
@@ -353,12 +392,37 @@ func (s *state) revoke() error {
 		if err = s.remove(&rbacv1.RoleBinding{ObjectMeta: s.ownedMeta(ns, "job-manager")}); err != nil {
 			return err
 		}
-	}
-	if st.BuildKit != nil && st.BuilderNamespaceUID != "" {
-		if !s.EnableBuildKit {
-			return blocked("CleanupBlocked", "Restore BuildKit permissions to quarantine this builder")
+		if err = s.denyNetwork(&netv1.NetworkPolicy{ObjectMeta: s.ownedMeta(ns, "jobs")}); err != nil {
+			return err
 		}
-		return s.quarantine(s.builder, false)
+		if err = s.remove(secretMeta(ns, "krunner-pull")); err != nil {
+			return err
+		}
+		if st.BuildKit != nil && s.EnableBuildKit {
+			if err = s.remove(secretMeta(ns, buildkit.ClientDestinationName(s.builder))); err != nil {
+				return err
+			}
+		}
+	}
+	return s.remove(secretMeta(s.runner.Namespace, s.config.Names.Runner+"-pull"))
+}
+
+func (s *state) denyNetwork(v *netv1.NetworkPolicy) error {
+	v.Spec = netv1.NetworkPolicySpec{PolicyTypes: []netv1.PolicyType{netv1.PolicyTypeIngress, netv1.PolicyTypeEgress}}
+	var current netv1.NetworkPolicy
+	err := s.reader.Get(s.ctx, client.ObjectKeyFromObject(v), &current)
+	if apierrors.IsNotFound(err) {
+		return s.Create(s.ctx, v, client.FieldOwner(fieldManager))
+	}
+	if err != nil {
+		return err
+	}
+	if err = s.check(&current); err != nil {
+		return err
+	}
+	if !equality.Semantic.DeepEqual(current.Spec, v.Spec) {
+		current.Spec = v.Spec
+		return s.Update(s.ctx, &current, client.FieldOwner(fieldManager))
 	}
 	return nil
 }
@@ -370,38 +434,16 @@ func (s *state) quarantine(cfg buildkit.Config, remove bool) error {
 	if ok, err := s.recordedNamespace(cfg.Namespace, s.runner.Status.BuilderNamespaceUID); err != nil || !ok {
 		return err
 	}
-	for _, o := range buildkit.Infrastructure(cfg) {
-		switch v := o.(type) {
-		case *netv1.NetworkPolicy:
-			v.Spec = netv1.NetworkPolicySpec{PolicyTypes: []netv1.PolicyType{netv1.PolicyTypeIngress, netv1.PolicyTypeEgress}}
-			var current netv1.NetworkPolicy
-			err := s.reader.Get(s.ctx, client.ObjectKeyFromObject(v), &current)
-			if apierrors.IsNotFound(err) {
-				if err = s.Create(s.ctx, v, client.FieldOwner(fieldManager)); err != nil {
-					return err
-				}
-			} else if err != nil {
-				return err
-			} else if err = s.check(&current); err != nil {
-				return err
-			} else if !equality.Semantic.DeepEqual(current.Spec, v.Spec) {
-				current.Spec = v.Spec
-				if err = s.Update(s.ctx, &current, client.FieldOwner(fieldManager)); err != nil {
-					return err
-				}
-			}
-		case *corev1.Service:
-			if !remove {
-				continue
-			}
-			if err := s.remove(v); err != nil {
-				return err
-			}
-		}
+	m := s.ownedMeta(cfg.Namespace, buildkit.ServiceName(cfg))
+	if err := s.denyNetwork(&netv1.NetworkPolicy{ObjectMeta: m}); err != nil {
+		return err
 	}
-	dep := buildkit.Deployment(cfg, "", 0)
+	dep := &appsv1.Deployment{ObjectMeta: m}
 	if !remove {
 		return s.stopDeployment(client.ObjectKeyFromObject(dep))
+	}
+	if err := s.remove(&corev1.Service{ObjectMeta: m}); err != nil {
+		return err
 	}
 	if err := s.remove(dep); err != nil {
 		return err
@@ -420,27 +462,19 @@ func (s *state) removeBuilder() error {
 	}
 	if st.BuilderNamespaceUID == "" {
 		st.BuilderNamespace = ""
+		st.BuildKit = nil
 		return nil
 	}
 	if !s.EnableBuildKit {
 		return blocked("CleanupBlocked", "Restore operator BuildKit permissions to clean up managed certificates")
 	}
-	cfg.CacheSize = st.BuildKit.CacheSize
-	cfg.StorageClassName = st.BuildKit.StorageClassName
-	cfg.RetainCache = st.BuildKit.RetainCache
-	if cfg.RetainCache {
+	retain := st.BuildKit.RetainCache
+	if retain {
 		if err := s.quarantine(cfg, true); err != nil {
 			return err
 		}
 	} else if err := s.deleteNamespace(cfg.Namespace, st.BuilderNamespaceUID); err != nil {
 		return err
-	}
-	if ok, err := s.recordedNamespace(cfg.JobsNamespace, st.JobNamespaceUID); err != nil {
-		return err
-	} else if ok {
-		if err := s.remove(secretMeta(cfg.JobsNamespace, buildkit.ClientDestinationName(cfg))); err != nil {
-			return err
-		}
 	}
 	objs := buildkit.PKI(cfg)
 	slices.Reverse(objs)
@@ -454,7 +488,10 @@ func (s *state) removeBuilder() error {
 			return err
 		}
 	}
-	if !cfg.RetainCache {
+	st.BuildKit = nil
+	st.BuildKitEndpoint = ""
+	meta.RemoveStatusCondition(&st.Conditions, "BuildKitReady")
+	if !retain {
 		st.BuilderNamespace = ""
 		st.BuilderNamespaceUID = ""
 	}
@@ -484,19 +521,10 @@ func (s *state) cleanup() error {
 		return err
 	}
 	st := &s.runner.Status
-	if reg := st.Registration; reg != nil {
-		if reg.Attempt != "" {
-			if err := s.retire(reg, false); err != nil {
-				return err
-			}
-		} else if reg.ClaimName != "" {
-			if err := s.releaseClaim(reg.ClaimName); err != nil {
-				return err
-			}
-		}
-		st.Registration = nil
+	if err := s.recoverNamespace(s.config.Names.Jobs, &st.JobNamespaceUID); err != nil {
+		return err
 	}
-	if err := s.removeBuilder(); err != nil {
+	if err := s.revokeJobs(); err != nil {
 		return err
 	}
 	for _, o := range workload.RunnerResources(s.config) {
@@ -504,17 +532,38 @@ func (s *state) cleanup() error {
 			return err
 		}
 	}
-	if err := s.remove(&corev1.Secret{ObjectMeta: s.ownedMeta(s.runner.Namespace, s.config.Names.Runner+"-pull")}); err != nil {
-		return err
-	}
 	if err := s.remove(&corev1.ConfigMap{ObjectMeta: s.ownedMeta(s.runner.Namespace, s.config.Names.Runner+"-ca")}); err != nil {
 		return err
 	}
-	if err := s.recoverNamespace(s.config.Names.Jobs, &st.JobNamespaceUID); err != nil {
+	reg := st.Registration
+	if reg != nil && reg.Attempt != "" {
+		if err := s.remove(secretMeta(s.runner.Namespace, reg.CredentialSecretName)); err != nil {
+			return err
+		}
+	}
+	if err := s.removeBuilder(); err != nil {
 		return err
 	}
 	if st.JobNamespaceUID != "" {
-		return s.deleteNamespace(s.config.Names.Jobs, st.JobNamespaceUID)
+		if err := s.deleteNamespace(s.config.Names.Jobs, st.JobNamespaceUID); err != nil {
+			return err
+		}
+	}
+	// The status journal, not the runner token, records ownership. Keep it
+	// and the finalizer while the remote service is unreachable.
+	if reg == nil {
+		return nil
+	}
+	if reg.Attempt != "" {
+		if err := s.retire(reg, false); err != nil {
+			var p *pending
+			if errors.As(err, &p) && p.reason == "CleanupBlocked" {
+				return err
+			}
+			return &pending{"CleanupBlocked", "Local resources cleaned up. Restore the original API credential and CA; check Forgejo connectivity, repository ownership and Actions access. Retrying", time.Minute}
+		}
+	} else if reg.ClaimName != "" {
+		return s.releaseClaim(reg.ClaimName)
 	}
 	return nil
 }

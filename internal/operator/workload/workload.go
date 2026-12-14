@@ -39,7 +39,7 @@ type Config struct {
 	Names                                                  Names
 	RunnerNamespace                                        string
 	OwnerUID                                               types.UID
-	ForgejoURL, RunnerUUID, TokenSecret, TokenKey, Label   string
+	ForgejoURL, RunnerUUID, TokenSecret, Label             string
 	PluginImage, JobImage, JobPullSecret, RunnerPullSecret string
 	CAConfigMap, BuildKitClientSecret, Revision            string
 	JobEgress                                              []networkingv1.NetworkPolicyEgressRule

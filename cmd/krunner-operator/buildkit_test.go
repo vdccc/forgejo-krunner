@@ -72,7 +72,7 @@ func TestManagerBuildKit(t *testing.T) {
 		must(t, cl.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}))
 	}
 	o := testOptions()
-	o.buildKit, o.builderImage = true, buildkit.DefaultImage
+	o.buildKit, o.builderImage = true, o.pluginImage
 	ns, err := o.namespaces()
 	must(t, err)
 	if helm := os.Getenv("KRUNNER_HELM"); helm != "" {
@@ -104,8 +104,8 @@ func TestManagerBuildKit(t *testing.T) {
 	must(t, cl.Create(ctx, inst))
 	must(t, cl.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "legacy", Namespace: "blue"}, Data: map[string][]byte{"token": []byte("disposable-token")}}))
 	f := &api.ForgejoRunner{ObjectMeta: metav1.ObjectMeta{Name: "builder", Namespace: "blue"},
-		Spec: api.ForgejoRunnerSpec{InstanceRef: inst.Name, Repository: "example/project", BuildKit: &api.BuildKitSpec{},
-			Registration: api.RegistrationSpec{ExistingSecret: &api.ExistingSecretRef{Name: "legacy", UUID: uuid}}}}
+		Spec: api.ForgejoRunnerSpec{InstanceRef: inst.Name, Repository: "example/project", BuildKit: &api.BuildKitSpec{StorageClassName: new("fast")},
+			Registration: api.RegistrationSpec{ExistingSecret: &api.ExistingSecretRef{Name: "legacy"}}}}
 	must(t, cl.Create(ctx, f))
 	names := workload.NamesFor(f.Namespace, f.Name, f.UID)
 	b := buildkit.Config{OwnerUID: string(f.UID), Namespace: names.Builder, JobsNamespace: names.Jobs, PKINamespace: o.credentialNamespace}
@@ -197,6 +197,74 @@ func TestManagerBuildKit(t *testing.T) {
 			t.Fatalf("client renewal restarted %s", key)
 		}
 	}
+
+	edit := func(change func(*api.ForgejoRunnerSpec)) {
+		t.Helper()
+		waitFor(t, ctx, "update runner spec", func() error {
+			var current api.ForgejoRunner
+			if err := cl.Get(ctx, client.ObjectKeyFromObject(f), &current); err != nil {
+				return err
+			}
+			change(&current.Spec)
+			return cl.Update(ctx, &current)
+		})
+	}
+	// Invalid edits must not replace the cache, even when it is unbound.
+	var cache corev1.PersistentVolumeClaim
+	must(t, cl.Get(ctx, builder, &cache))
+	uid := cache.UID
+	edit(func(spec *api.ForgejoRunnerSpec) { spec.BuildKit.StorageClassName = new("slow") })
+	waitReason("CacheConfigurationRejected")
+	must(t, cl.Get(ctx, builder, &cache))
+	if cache.UID != uid || cache.Spec.StorageClassName == nil || *cache.Spec.StorageClassName != "fast" {
+		t.Fatal("invalid class edit replaced the cache")
+	}
+	edit(func(spec *api.ForgejoRunnerSpec) { spec.BuildKit.StorageClassName = new("fast") })
+	waitReason("Available")
+
+	// Suspend and change retention in one write.
+	edit(func(spec *api.ForgejoRunnerSpec) {
+		spec.Suspend = true
+		spec.BuildKit.RetainCache = true
+	})
+	for _, key := range []client.ObjectKey{runner, builder} {
+		waitFor(t, ctx, "scale down "+key.String(), func() error {
+			var dep appsv1.Deployment
+			if err := cl.Get(ctx, key, &dep); err != nil {
+				return err
+			}
+			if dep.Spec.Replicas == nil || *dep.Spec.Replicas != 0 {
+				return fmt.Errorf("waiting for scale down")
+			}
+			dep.Status = appsv1.DeploymentStatus{ObservedGeneration: dep.Generation}
+			return cl.Status().Update(ctx, &dep)
+		})
+	}
+	waitReason("Suspended")
+	if f.Status.BuildKit == nil || !f.Status.BuildKit.RetainCache || f.Status.BuildKitEndpoint != "" {
+		t.Fatal("suspension failed to checkpoint retention or clear the endpoint")
+	}
+	absent(client.ObjectKey{Namespace: names.Jobs, Name: buildkit.ClientDestinationName(b)}, &corev1.Secret{})
+	edit(func(spec *api.ForgejoRunnerSpec) { spec.BuildKit = nil })
+	waitFor(t, ctx, "remove builder while suspended", func() error {
+		if err := cl.Get(ctx, client.ObjectKeyFromObject(f), f); err != nil {
+			return err
+		}
+		if f.Status.BuildKit != nil || f.Status.ObservedGeneration != f.Generation {
+			return fmt.Errorf("still cleaning up suspended builder")
+		}
+		return nil
+	})
+	absent(builder, &appsv1.Deployment{})
+	absent(builder, &corev1.Service{})
+	absent(client.ObjectKeyFromObject(server), &corev1.Secret{})
+	absent(client.ObjectKeyFromObject(cli), &corev1.Secret{})
+	must(t, cl.Get(ctx, builder, &corev1.PersistentVolumeClaim{}))
+	edit(func(spec *api.ForgejoRunnerSpec) { spec.Suspend = false })
+	available(runner)
+	waitReason("Available")
+	absent(builder, &appsv1.Deployment{})
+	must(t, cl.Get(ctx, builder, &corev1.PersistentVolumeClaim{}))
 }
 
 // Sign only test leaves, using the names, identities and event labels actually

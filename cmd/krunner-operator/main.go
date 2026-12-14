@@ -188,11 +188,6 @@ func wire(ctx context.Context, mgr ctrl.Manager, o options, namespaces []string)
 	}); err != nil {
 		return err
 	}
-	if err := ctrl.NewControllerManagedBy(mgr).For(&api.ForgejoInstance{}).Complete(
-		&operator.InstanceReconciler{Client: mgr.GetClient()},
-	); err != nil {
-		return err
-	}
 	event := events{Client: mgr.GetClient(), credentialNamespace: o.credentialNamespace}
 	owned := handler.EnqueueRequestsFromMapFunc(event.owned)
 	input := handler.EnqueueRequestsFromMapFunc(event.input)

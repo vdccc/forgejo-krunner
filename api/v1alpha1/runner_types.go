@@ -59,16 +59,10 @@ type RegistrationSpec struct {
 	ExistingSecret *ExistingSecretRef `json:"existingSecret,omitempty"`
 }
 
-// ExistingSecretRef is a local reference to a runner token, not an API credential.
+// ExistingSecretRef references a local Secret's token key. The administrator grants its UUID.
 type ExistingSecretRef struct {
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
-	// +kubebuilder:default="token"
-	// +kubebuilder:validation:Pattern="^[A-Za-z0-9._-]+$"
-	TokenKey string `json:"tokenKey,omitempty"`
-	// Required only for a token-only Secret. Otherwise read the uuid key from the Secret.
-	// +kubebuilder:validation:Format=uuid
-	UUID string `json:"uuid,omitempty"`
 }
 
 type BuildKitSpec struct {

@@ -35,28 +35,6 @@ type Reconciler struct {
 	EnableBuildKit                                                           bool
 }
 
-type InstanceReconciler struct{ client.Client }
-
-func (r *InstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var i api.ForgejoInstance
-	if err := r.Get(ctx, req.NamespacedName, &i); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
-	}
-	old := i.DeepCopy()
-	c := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, ObservedGeneration: i.Generation, Reason: "Configured", Message: "Configuration is valid; credentials are checked on use"}
-	if !valid(&i) {
-		c.Status = metav1.ConditionFalse
-		c.Reason = "InvalidConfiguration"
-		c.Message = "Expected an HTTPS base URL and exact, unique repository grants"
-	}
-	meta.SetStatusCondition(&i.Status.Conditions, c)
-	i.Status.ObservedGeneration = i.Generation
-	if equality.Semantic.DeepEqual(old.Status, i.Status) {
-		return ctrl.Result{}, nil
-	}
-	return ctrl.Result{}, r.Status().Update(ctx, &i)
-}
-
 func valid(i *api.ForgejoInstance) bool {
 	if forgejoapi.ValidateBaseURL(i.Spec.BaseURL) != nil {
 		return false
@@ -123,9 +101,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	old := f.DeepCopy()
 	names := workload.NamesFor(f.Namespace, f.Name, f.UID)
-	s := &state{Reconciler: r, reader: reader, ctx: ctx, runner: &f, config: workload.Config{Names: names, RunnerNamespace: f.Namespace, OwnerUID: f.UID, Label: f.Spec.Label, PluginImage: r.PluginImage, JobImage: r.JobImage, TokenKey: "token", Replicas: 1},
-		builder: buildkit.Config{Name: names.Runner, Namespace: names.Builder, PKINamespace: r.CredentialNamespace, JobsNamespace: names.Jobs, OwnerUID: string(f.UID), ClusterDomain: r.ClusterDomain, Image: r.BuildKitImage}}
+	s := &state{Reconciler: r, reader: reader, ctx: ctx, runner: &f, config: workload.Config{Names: names, RunnerNamespace: f.Namespace, OwnerUID: f.UID, Label: f.Spec.Label, PluginImage: r.PluginImage, JobImage: r.JobImage, Replicas: 1},
+		builder: buildkit.Config{Namespace: names.Builder, PKINamespace: r.CredentialNamespace, JobsNamespace: names.Jobs, OwnerUID: string(f.UID), ClusterDomain: r.ClusterDomain, Image: r.BuildKitImage}}
 	f.Status.ObservedGeneration = f.Generation
+	// An update and DELETE may coalesce into one reconciliation. Honor the live
+	// policy even while suspended; when disabled only the last checkpoint exists.
+	if f.Status.BuildKit != nil && f.Spec.BuildKit != nil {
+		f.Status.BuildKit.RetainCache = f.Spec.BuildKit.RetainCache
+	}
 	var err error
 	if !f.DeletionTimestamp.IsZero() {
 		err = s.cleanup()
@@ -150,7 +133,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if !f.DeletionTimestamp.IsZero() {
 			reason = "CleanupBlocked"
 		}
-		s.condition("Ready", false, reason, "Unable to reconcile resources; retrying")
+		message := "Retrying; check operator permissions and Kubernetes resource limits"
+		if apierrors.IsForbidden(err) {
+			message = "Check the Helm release's RBAC, namespace permissions and quotas; retrying"
+		} else if apierrors.IsInvalid(err) {
+			message = "Check resource admission rules and immutable fields, including PVC storage class and size; retrying"
+		}
+		s.condition("Ready", false, reason, message)
 		// Server validation errors can echo Secret data. Do not send them to logs.
 		err = fmt.Errorf("%s: %s", reason, apierrors.ReasonForError(err))
 	}
@@ -203,10 +192,7 @@ func (s *state) authorize() error {
 		}
 	}
 	s.condition("Authorized", false, "ScopeDenied", "No matching instance grant for this identity or builder")
-	if err := s.drain(); err != nil {
-		return err
-	}
-	if err := s.revoke(); err != nil {
+	if err := s.pause(); err != nil {
 		return err
 	}
 	return blocked("ScopeDenied", "Runner stopped; check namespace, instance identity, repository and builder grants")
@@ -217,21 +203,13 @@ func (s *state) sync() error {
 	if err := s.authorize(); err != nil {
 		return err
 	}
-	if f.Spec.Suspend {
-		if err := s.drain(); err != nil {
+	if f.Spec.Suspend || (f.Spec.BuildKit == nil && f.Status.BuildKit != nil) {
+		if err := s.pause(); err != nil {
 			return err
 		}
-		return blocked("Suspended", "Runner polling is suspended")
-	}
-	if f.Spec.BuildKit == nil && f.Status.BuildKit != nil {
-		if err := s.drain(); err != nil {
-			return err
+		if f.Spec.Suspend {
+			return blocked("Suspended", "Polling stopped; set spec.suspend to false to resume")
 		}
-		if err := s.removeBuilder(); err != nil {
-			return err
-		}
-		f.Status.BuildKit = nil
-		f.Status.BuildKitEndpoint = ""
 	}
 	if bk := f.Spec.BuildKit; bk != nil {
 		if bk.CacheSize != "" {
@@ -244,7 +222,22 @@ func (s *state) sync() error {
 		s.builder.RetainCache = bk.RetainCache
 		s.config.BuildKitOn = true
 		s.config.BuildKitClientSecret = buildkit.ClientDestinationName(s.builder)
-		f.Status.BuildKit = bk.DeepCopy()
+	}
+	// Check imports and existing identities before allocating or resuming a
+	// builder. Only a new registration needs to wait for local prerequisites.
+	register := f.Spec.Registration.Managed && f.Status.Registration == nil
+	if !register {
+		if err := s.ensureCredentials(); err != nil {
+			return err
+		}
+	} else if s.config.BuildKitOn {
+		// Check local inputs only. Re-read them when actually registering.
+		if _, err := s.remote(&api.RegistrationStatus{
+			InstanceCredentialSecretName: s.grant.APITokenSecretName, CAConfigMapName: s.instance.Spec.CAConfigMapName,
+		}); err != nil {
+			s.condition("CredentialsReady", false, "Pending", "Check the API Secret and CA bundle")
+			return err
+		}
 	}
 	if err := s.namespace(workload.JobNamespace(s.config), &f.Status.JobNamespaceUID); err != nil {
 		return err
@@ -265,16 +258,25 @@ func (s *state) sync() error {
 	} else {
 		meta.RemoveStatusCondition(&f.Status.Conditions, "BuildKitReady")
 	}
-	if err := s.credentials(); err != nil {
-		s.condition("CredentialsReady", false, "Pending", "Waiting for a valid runner credential")
-		return err
+	if register {
+		if err := s.ensureCredentials(); err != nil {
+			return err
+		}
 	}
-	s.condition("CredentialsReady", true, "Configured", "Runner credential is available")
 	objs := workload.RunnerResources(s.config)
 	if err := s.applyAll(objs); err != nil {
 		return err
 	}
 	return s.available(objs[len(objs)-1].(*appsv1.Deployment))
+}
+
+func (s *state) ensureCredentials() error {
+	if err := s.credentials(); err != nil {
+		s.condition("CredentialsReady", false, "Pending", "See Ready for credential recovery steps")
+		return err
+	}
+	s.condition("CredentialsReady", true, "Configured", "Runner credential is available")
+	return nil
 }
 
 func (s *state) available(dep *appsv1.Deployment) error {
@@ -283,7 +285,7 @@ func (s *state) available(dep *appsv1.Deployment) error {
 		return err
 	}
 	if d.Generation != d.Status.ObservedGeneration || d.Status.AvailableReplicas != 1 || d.Status.UpdatedReplicas != 1 {
-		return wait("RollingOut", "Waiting for the current deployment revision")
+		return wait("RollingOut", "Waiting for Deployment "+dep.Namespace+"/"+dep.Name+"; check Pod scheduling, image pulls and events")
 	}
 	return nil
 }

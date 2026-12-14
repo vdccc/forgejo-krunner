@@ -71,9 +71,6 @@ func TestCRDAdmission(t *testing.T) {
 	if err := c.Create(ctx, existing); err != nil {
 		t.Fatal(err)
 	}
-	if existing.Spec.Registration.ExistingSecret.TokenKey != "token" {
-		t.Fatal("missing token key default")
-	}
 	if err := c.Create(ctx, run); err != nil {
 		t.Fatal(err)
 	}

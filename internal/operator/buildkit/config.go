@@ -10,7 +10,6 @@ import (
 )
 
 const (
-	DefaultImage   = "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be"
 	ownerLabel     = "krunner.vdccc.github.io/owner-uid"
 	componentLabel = "app.kubernetes.io/component"
 )
@@ -18,12 +17,12 @@ const (
 // Config contains resolved, administrator-approved settings, not raw CR input.
 // The builder, signer, and untrusted job pods must occupy separate namespaces.
 type Config struct {
-	Name, Namespace, PKINamespace, JobsNamespace string
-	OwnerUID                                     string
-	StorageClassName                             *string
-	CacheSize, ClusterDomain, Image              string
-	Egress                                       []networkingv1.NetworkPolicyEgressRule
-	RetainCache                                  bool
+	Namespace, PKINamespace, JobsNamespace string
+	OwnerUID                               string
+	StorageClassName                       *string
+	CacheSize, ClusterDomain, Image        string
+	Egress                                 []networkingv1.NetworkPolicyEgressRule
+	RetainCache                            bool
 }
 
 func labels(cfg Config) map[string]string {

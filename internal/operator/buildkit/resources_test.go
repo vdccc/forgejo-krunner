@@ -13,7 +13,7 @@ import (
 )
 
 func testConfig() Config {
-	return Config{Name: "runner", Namespace: "demo-build", JobsNamespace: "demo-jobs", PKINamespace: "trust", OwnerUID: "001"}
+	return Config{Image: "example.invalid/buildkit-rootless@sha256:" + strings.Repeat("a", 64), Namespace: "demo-build", JobsNamespace: "demo-jobs", PKINamespace: "trust", OwnerUID: "001"}
 }
 
 func TestPKI(t *testing.T) {
@@ -99,8 +99,14 @@ func TestInfrastructure(t *testing.T) {
 	}
 	pod := tmpl.Spec
 	c := pod.Containers[0]
-	if *pod.AutomountServiceAccountToken || !*pod.SecurityContext.RunAsNonRoot || *pod.SecurityContext.RunAsUser != 1000 || c.SecurityContext.Privileged != nil || c.LivenessProbe != nil || !strings.Contains(c.Image, "-rootless@sha256:") || !slices.Contains(c.Args, "--tlscacert=/tls/ca.crt") {
+	if pod.NodeSelector[corev1.LabelArchStable] != "amd64" || pod.NodeSelector[corev1.LabelOSStable] != "linux" {
+		t.Fatal("builder platform must match the packaged runner and job platform")
+	}
+	if *pod.AutomountServiceAccountToken || !*pod.SecurityContext.RunAsNonRoot || *pod.SecurityContext.RunAsUser != 1000 || c.SecurityContext.Privileged != nil || c.LivenessProbe != nil || c.Image != cfg.Image || !slices.Contains(c.Args, "--tlscacert=/tls/ca.crt") {
 		t.Fatal("rootless daemon must run without API credentials or forced restarts")
+	}
+	if !slices.Contains(c.Args, "--root="+c.VolumeMounts[0].MountPath) || !slices.Contains(c.Args, "--oci-worker-gc=true") || strings.Contains(strings.Join(c.Args, " "), "gc-keepstorage") {
+		t.Fatal("GC must use the cache filesystem, not a hardcoded size")
 	}
 	if pod.Volumes[0].PersistentVolumeClaim.ClaimName != claim.Name || pod.Volumes[1].Secret.SecretName != ServerDestinationName(cfg) || !c.VolumeMounts[1].ReadOnly {
 		t.Fatal("wrong builder volume projections")

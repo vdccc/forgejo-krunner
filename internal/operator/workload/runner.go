@@ -88,17 +88,13 @@ exec forgejo-runner -c /etc/runner/config.yml daemon`},
 			Exec: &corev1.ExecAction{Command: []string{"/bin/sh", "-ec", `read -r name < /proc/1/comm; test "$name" = forgejo-runner && test -S /run/krunner/backend.sock`}},
 		}, PeriodSeconds: 2, FailureThreshold: 45},
 	}
-	key := c.TokenKey
-	if key == "" {
-		key = "token"
-	}
 	volumes := []corev1.Volume{
 		{Name: "socket", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 		projection("config",
 			configFile(c.Names.Runner, "config.yml"),
 			corev1.VolumeProjection{Secret: &corev1.SecretProjection{
 				LocalObjectReference: corev1.LocalObjectReference{Name: c.TokenSecret},
-				Items:                []corev1.KeyToPath{{Key: key, Path: "token"}},
+				Items:                []corev1.KeyToPath{{Key: "token", Path: "token"}},
 			}}),
 		projection("api",
 			corev1.VolumeProjection{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token", ExpirationSeconds: new(int64(3600))}},
@@ -113,7 +109,7 @@ exec forgejo-runner -c /etc/runner/config.yml daemon`},
 	}
 	return corev1.PodSpec{
 		ServiceAccountName: c.Names.Runner, AutomountServiceAccountToken: new(false), EnableServiceLinks: new(false),
-		NodeSelector: map[string]string{corev1.LabelOSStable: "linux"},
+		NodeSelector: map[string]string{corev1.LabelOSStable: "linux", corev1.LabelArchStable: "amd64"},
 		// A native sidecar stays alive for the daemon's shutdown timeout plus cleanup.
 		TerminationGracePeriodSeconds: new(int64(2760)),
 		SecurityContext: &corev1.PodSecurityContext{

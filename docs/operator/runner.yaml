@@ -1,0 +1,11 @@
+apiVersion: krunner.vdccc.github.io/v1alpha1
+kind: ForgejoRunner
+metadata:
+  name: project
+  namespace: ci-runners
+spec:
+  instanceRef: forge
+  repository: example/project
+  label: krunner-canary
+  registration:
+    managed: true

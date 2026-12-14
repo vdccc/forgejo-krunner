@@ -19,7 +19,7 @@ import (
 func fixture() Config {
 	return Config{
 		Names: NamesFor("custom", "release.bot", "abc"), OwnerUID: "abc", RunnerNamespace: "custom",
-		ForgejoURL: "https://ci.example.org/prefix/", RunnerUUID: "runner-id", TokenSecret: "supplied", TokenKey: "personal-token",
+		ForgejoURL: "https://ci.example.org/prefix/", RunnerUUID: "runner-id", TokenSecret: "supplied",
 		PluginImage: "reg/plugin@sha256:" + strings.Repeat("a", 64), JobImage: "reg/job@sha256:" + strings.Repeat("b", 64),
 		RunnerPullSecret: "runner-pull", JobPullSecret: "job-pull", Replicas: 1,
 	}
@@ -185,7 +185,7 @@ func TestRunnerContract(t *testing.T) {
 		t.Fatal("unsafe rollout or pod identity")
 	}
 	plugin, daemon := pod.InitContainers[0], pod.Containers[0]
-	if *plugin.RestartPolicy != "Always" ||
+	if pod.NodeSelector[corev1.LabelArchStable] != "amd64" || *plugin.RestartPolicy != "Always" ||
 		plugin.Image != c.PluginImage ||
 		!slices.Equal(plugin.Args, []string{"--namespace", c.Names.Jobs, "--image", c.JobImage}) ||
 		!strings.Contains(daemon.Image, "13.3.0@sha256:") ||
@@ -202,7 +202,7 @@ func TestRunnerContract(t *testing.T) {
 	}
 	sec := pod.Volumes[1].Projected.Sources[1].Secret
 	if sec.Name != c.TokenSecret ||
-		!slices.Equal(sec.Items, []corev1.KeyToPath{{Key: c.TokenKey, Path: "token"}}) ||
+		!slices.Equal(sec.Items, []corev1.KeyToPath{{Key: "token", Path: "token"}}) ||
 		*pod.Volumes[2].Projected.Sources[0].ServiceAccountToken.ExpirationSeconds != 3600 {
 		t.Fatal("invalid credential projection")
 	}
@@ -222,7 +222,6 @@ func TestRunnerContract(t *testing.T) {
 
 func TestCredentialRevision(t *testing.T) {
 	c := fixture()
-	c.TokenKey = ""
 	c.RunnerPullSecret = ""
 	c.JobPullSecret = ""
 	objs := RunnerResources(c)

@@ -7,9 +7,7 @@ import (
 
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:scope=Cluster
-// +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="URL",type=string,JSONPath=".spec.baseURL"
-// +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=".status.conditions[?(@.type=='Ready')].status"
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 
 // ForgejoInstance is an administrator-owned trust boundary. Only platform
@@ -17,8 +15,7 @@ import (
 type ForgejoInstance struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              ForgejoInstanceSpec   `json:"spec"`
-	Status            ForgejoInstanceStatus `json:"status,omitempty"`
+	Spec              ForgejoInstanceSpec `json:"spec"`
 }
 
 // +kubebuilder:object:root=true
@@ -71,11 +68,4 @@ type ExistingRunnerGrant struct {
 	SecretName string `json:"secretName"`
 	// +kubebuilder:validation:Format=uuid
 	UUID string `json:"uuid"`
-}
-
-type ForgejoInstanceStatus struct {
-	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
-	// +listType=map
-	// +listMapKey=type
-	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }

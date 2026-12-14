@@ -1,165 +1,154 @@
-# Operate and migrate runner instances
+# Your first ForgejoRunner
 
-Start with the [operator chart](../charts/forgejo-krunner-operator/README.md).
-The operator manages the runner and its dependencies. The stock Forgejo daemon
-and existing KRunner plugin still execute jobs in fresh, restricted Pods. There
-is one polling daemon and one job slot per runner. Job Pods exist only while
-there is work; BuildKit, if enabled, is a separate always-on builder.
+[Install the operator once](../charts/forgejo-krunner-operator/README.md#install).
+Helm does not register a runner. Each `ForgejoRunner` adds one polling daemon,
+one job slot and an isolated namespace for short-lived job Pods. The existing
+Forgejo daemon and KRunner plugin still run the jobs. No builder is required.
 
-## First runner
+## 1. Administrator: allow a repository
 
-In this example, Helm uses `krunner-system` for the controller and credentials,
-and watches the pre-created `ci-runners` namespace. Only cluster administrators
-should edit instances, bindings, policies, and Secret references. Give runner
-authors access to `ForgejoRunner` objects only.
+Copy [instance.yaml](operator/instance.yaml) and [runner.yaml](operator/runner.yaml)
+to a working directory. Replace the HTTPS URL and **both** occurrences of
+`example/project`. These examples use the chart's `krunner-system` credential
+namespace and a watched control namespace, `ci-runners`. Choose **one** identity
+before applying anything. The runner's instance, repository and registration
+are immutable.
 
-On Forgejo 17.x, use a repository owner’s `write:repository` token scoped to
-the exact repository. This combination was verified against Forgejo 17.0.3.
-If your server denies that token, use an existing runner Secret instead of
-automatically widening the token. Place the API token in the `token` key of a Kubernetes Secret named
-`forgejo-project-owner` in the credential namespace. Use a secret manager or
-local provisioning to create the Secret; do not paste it into Helm, the CR, or
-Git. Do not mount that token into a runner or job.
+**New runner (default examples).** Store the repository owner's API token as
+key `token` in Secret `krunner-system/forgejo-project-owner` via your secret
+manager. Use `write:repository` scoped to the exact repository (verified with
+Forgejo 17.0.3). If denied, check ownership and Actions settings or import a
+runner instead of widening permissions. Never put tokens in Helm, Git or CRs.
 
-```yaml
-apiVersion: krunner.vdccc.github.io/v1alpha1
-kind: ForgejoInstance
-metadata:
-  name: forge
-spec:
-  baseURL: https://forgejo.example.org
-  grants:
-    - repository: example/project
-      namespaces: [ci-runners]
-      apiTokenSecretName: forgejo-project-owner
----
-apiVersion: krunner.vdccc.github.io/v1alpha1
-kind: ForgejoRunner
-metadata:
-  name: project
-  namespace: ci-runners
-spec:
-  instanceRef: forge
-  repository: example/project
-  label: krunner-canary
-  registration:
-    managed: true
-```
-
-The example denies job traffic except DNS until you add administrator-approved
-`jobEgress`. For private Forgejo or a NAT/ingress path, authorize the *actual
-destination seen by your CNI*. This is an example of a k0s installation that
-translates public HTTPS to a Traefik Pod's 8443 port; merge this into its
-repository grant. A local Forgejo Service can use the same structure with the
-Forgejo namespace and actual Forgejo Pod labels/port (for example 3000 in k3d).
-Add dependencies and registries as needed; use `buildKitEgress` separately to
-authorize access initiated by the builder. Do not assume Kubernetes
-NetworkPolicy matches DNS names or always observes the pre-NAT port.
+**Existing runner (no API token).** Store the runner's connection token, **not**
+a registration token, in key `token` of Secret `ci-runners/legacy-runner`.
+An optional `uuid` key must match the granted UUID. In the instance grant
+replace `apiTokenSecretName` with this entry using the actual Forgejo UUID:
 
 ```yaml
-jobEgress:
-  - to:
-      - namespaceSelector:
-          matchLabels:
-            kubernetes.io/metadata.name: traefik
-        podSelector:
-          matchLabels:
-            app.kubernetes.io/name: traefik
-    ports:
-      - protocol: TCP
-        port: 8443
+existingRunners:
+  - namespace: ci-runners
+    secretName: legacy-runner
+    uuid: "00000000-0000-4000-8000-000000000001"
 ```
 
-If the Forgejo API uses an internal CA, set `spec.caConfigMapName` on the
-instance to a trusted ConfigMap with a `ca.crt` key in the credential
-namespace. The operator validates HTTPS rather than bypassing trust. This
-setting does not rewrite job image trust for Git, Node, or other tools; bake
-that trust into the approved job image where required. For image pull auth,
-refer to a dedicated **pull-only** Docker config Secret from `jobPullSecret`
-on the grant, not a workflow's image-push credential.
-
-## Attach an existing runner
-
-Keep the old runner UUID and connection token (not a registration token).
-Put the Secret in the runner control namespace, using the existing `token`
-key and optionally the `uuid` key. For a token-only Secret put `uuid` in the
-CR's `existingSecret` reference. Restrict the Secret to this one identity.
-
-Replace `registration: {managed: true}` with the following. On the repository
-grant, add
-`existingRunners: [{namespace: ci-runners, secretName: legacy-runner, uuid: "00000000-0000-4000-8000-000000000001"}]`
-with the actual registered UUID. An API credential is not required in this
-mode. The operator does not own the original Secret or remote registration.
-It will not intentionally start two operator-managed consumers of the same
-existing identity; it cannot detect or stop an independently deployed daemon.
+In the runner spec replace the entire `registration` section with:
 
 ```yaml
 registration:
   existingSecret:
     name: legacy-runner
-    # uuid: "00000000-0000-4000-8000-000000000001" # only if Secret has no uuid key
 ```
 
-## Side-by-side rollout (Helm or k0s Chart)
+If another daemon still polls that UUID, set `spec.suspend: true` **before**
+applying the runner and follow [the cutover steps](#migrate-or-roll-back).
+The operator owns neither the imported Secret nor the remote registration.
 
-1. Leave the old Helm release in place. In k0s install the operator as a
-   **separate** Chart/release and give it a new install namespace. Keep cert-manager
-   available. Move old `extraJobEgress` settings into the administrator's
-   instance grants and canary the correct ingress/DNS path.
-2. Start a newly registered runner with a canary label, distinct UUID and fresh
-   jobs namespace. Run a small workflow on that label: check out the repo,
-   preserve a file across two steps, and observe job Pod cleanup. For BuildKit,
-   opt in on chart, grant and runner; set the workflow's `BUILDKIT_HOST` from
-   `status.buildKitEndpoint` and test a disposable image build.
-3. For an existing UUID, set the new CR to `suspend: true` while the old
-   release is still polling. Drain and stop the old daemon first, including its
-   GitOps controller's ability to restart it. Then unsuspend the new CR. Do not
-   let the old and new daemons poll simultaneously. The old chart does not
-   necessarily have the operator's configured drain period; plan its cutover
-   for an idle window and verify no job is running.
-4. Save the old chart configuration and protect/snapshot the **old** PVC before
-   uninstall or pruning. The legacy chart removes its claim when disabled or
-   uninstalled. New builders use a separate per-runner PVC and don't adopt the
-   old cache. For rollback, suspend the new runner, wait for the Pod to exit,
-   restore the old release/endpoint, then resume it. Keep old credentials and
-   storage until the rollback window closes.
+For private Forgejo or registries see [trust and egress](operator-recovery.md#network-and-trust).
+Review the example as a new cluster-scoped instance; merge grants deliberately
+if an instance already exists. The administrator runs:
 
-## Rotation, deletion and recovery
+```sh
+kubectl apply -f instance.yaml
+```
 
-- A valid change to an existing runner's token rolls its Deployment under
-  `Recreate`. Change a managed runner's `credentialRevision` to replace its
-  registration after drain. An API token rotation is independent of the runner
-  token. Revoking a grant stops the affected runner. Don't delete the
-  instance/credential while managed finalization still needs it.
-- When a create result cannot be recovered, inspect the exact repository and
-  recorded attempt marker. The returned runner token is not recoverable through
-  GET. Resolve ambiguous state with an administrator, not another blind POST.
-  Treat `Ready` as Kubernetes availability, not proof the Forgejo UI has seen
-  the runner; verify a real canary workflow before cutover.
-- For BuildKit, cert-manager renews leaves; the controller copies validated
-  leaf pairs plus public trust data on events. The CA private key never goes
-  to build or job Pods. Client-only same-CA changes don't roll the runner.
-  Server/CA changes may require a bounded drain and builder restart. For CA
-  key rotation, issue both new leaves under the replacement CA before resuming.
-- Delete the runner CR **while the controller is still installed**. Managed
-  registrations are removed only when ownership can be verified; existing
-  registrations are left alone. Clean up the old release separately. If the
-  instance is temporarily inaccessible, resolve `CleanupBlocked` before
-  tearing down the operator. In a deliberate orphaning emergency, an
-  administrator can annotate the original instance with
-  `krunner.vdccc.github.io/orphan-registration: <runner-resource-uid>`.
-  Remove the annotation afterwards and remove the recorded remote registration
-  manually when access returns. This skips remote deletion, not local cleanup.
-- Explicit `buildKit.retainCache: true` keeps the builder namespace and claim
-  for manual recovery after removing the builder and its credentials/access.
-  Fresh runner UIDs do not reuse retained claims automatically. Without
-  retention the operator removes its builder namespace; the backing volume
-  then follows the storage class's reclaim policy.
+## 2. Runner owner: start and verify
 
-For release packages use the separately versioned
-`oci://ghcr.io/vdccc/charts/forgejo-krunner-operator` chart once published.
-The legacy chart remains available for rollback. See the chart README for
-explicit CRD upgrades and how to build a source package.
+Authors need permission on `ForgejoRunner` in the control namespace only.
+Use a distinct bare `label` for the canary, not the plugin's `:k8s://ubuntu`
+suffix. For an active runner:
+
+```sh
+kubectl apply -f runner.yaml
+kubectl -n ci-runners wait --for=condition=Ready forgejorunner/project --timeout=5m
+kubectl -n ci-runners get forgejorunner project
+```
+
+`Ready` means the Deployment is available, **not** that Forgejo received a
+heartbeat. [Read the reason and recovery steps](operator-recovery.md) if it
+stalls. Check the runner is online in the repository. Copy [smoke.yml](operator/smoke.yml)
+to `.forgejo/workflows/krunner-smoke.yml` on the trusted repository's default
+branch and dispatch it manually. Its two steps share a file without checkout
+or external actions. Expect a successful job and, for an administrator watching
+Pods in `status.jobNamespace`, one job Pod that disappears afterwards.
+
+Then test actual checkout and dependencies using [approved egress](operator-recovery.md#network-and-trust).
+To add a second runner, use another name and a fresh managed or separately
+approved identity. Never share a connection token between polling daemons.
+
+## Add a persistent BuildKit cache
+
+Only for reviewed builds. Every job on this runner receives the builder's
+mTLS client key. The rootless builder uses a separate namespace with security
+exceptions and stays running between jobs. This cache is for BuildKit layers,
+not Actions caches or the job workspace.
+
+1. Install cert-manager and verify namespaced Issuers and Certificates work.
+   Upgrade the operator with the complete original values plus
+   `--set buildkit.enabled=true`. Set `clusterDomain` if not `cluster.local`.
+2. Administrator: set `allowBuildKit: true` on the repository grant and
+   authorize builder dependencies separately via `buildKitEgress`.
+3. Runner owner: add this to `spec` and reapply the runner:
+
+```yaml
+buildKit:
+  cacheSize: 10Gi
+  retainCache: true
+  # storageClassName: fast-rwo  # omit for the cluster default
+```
+
+`buildKit: {}` requests 6Gi by default **without** retention. Size the RWO
+claim before creation. Cache storage is not a guarantee of unpruned layer
+bytes: BuildKit's default garbage collection uses the mounted filesystem size
+and policy caps. [Check binding and retention before changing storage](operator-recovery.md#builder-and-cache).
+
+When `BuildKitReady` is true for the current generation, read the endpoint:
+
+```sh
+kubectl -n ci-runners get forgejorunner project -o jsonpath='{.status.buildKitEndpoint}{"\n"}'
+```
+
+Set the repository variable `BUILDKIT_HOST` to that value. Append this step
+to the canary. `debug workers` checks connectivity and mTLS, **not** persistence.
+The local build uses the earlier marker and needs no registry or push:
+
+```yaml
+- name: Check builder and cache
+  env:
+    BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
+  run: |
+    buildctl --addr "$BUILDKIT_HOST" --tlsdir /etc/buildkit debug workers
+    mkdir context
+    cp marker context/
+    printf 'FROM scratch\nCOPY marker /marker\n' > context/Dockerfile
+    buildctl --addr "$BUILDKIT_HOST" --tlsdir /etc/buildkit build \
+      --progress plain --frontend dockerfile.v0 --local context=context \
+      --local dockerfile=context --output type=local,dest=out
+    test "$(cat out/marker)" = hello
+```
+
+Dispatch once. In `status.builderNamespace` record the `buildkit` PVC's UID.
+While idle, have the administrator restart **only the dedicated canary
+builder** and wait for its replacement Pod. Verify the same bound PVC UID.
+Dispatch the identical workflow again and check for `CACHED` on `COPY marker`.
+
+## Migrate or roll back
+
+1. Keep the old Helm or k0s Chart release and its configuration. Install the
+   operator separately. Map legacy `extraJobEgress` into grants. Prefer a new
+   canary identity first. Check checkout, job cleanup and, if enabled, a test
+   build with the **new** endpoint. Snapshot the old PVC before pruning:
+   disabling or uninstalling the old chart removes the claim. New runners
+   never adopt it.
+2. For an imported UUID, stage the new runner suspended. Wait for old jobs to
+   finish, stop the old daemon and prevent GitOps restarting it. Verify the
+   old Pod is gone. Set `spec.suspend: false`, reapply and verify the canary.
+   Route production workflows to the tested label only after success.
+3. To roll back, suspend the new runner, verify its Pod exits and jobs stop,
+   restore the old endpoint, workflow label and Helm release, then resume
+   polling. Keep old credentials and storage through the rollback window.
+   [Remove the new runner safely](operator-recovery.md#deletion-and-blocked-cleanup)
+   only when ready.
 
 ## Test without your cluster
 

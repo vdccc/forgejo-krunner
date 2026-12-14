@@ -93,20 +93,11 @@ spec:
               registration:
                 properties:
                   existingSecret:
-                    description: ExistingSecretRef is a local reference to a runner
-                      token, not an API credential.
+                    description: ExistingSecretRef references a local Secret's token
+                      key. The administrator grants its UUID.
                     properties:
                       name:
                         minLength: 1
-                        type: string
-                      tokenKey:
-                        default: token
-                        pattern: ^[A-Za-z0-9._-]+$
-                        type: string
-                      uuid:
-                        description: Required only for a token-only Secret. Otherwise
-                          read the uuid key from the Secret.
-                        format: uuid
                         type: string
                     required:
                     - name
