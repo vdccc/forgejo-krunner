@@ -32,6 +32,12 @@ The job image includes Bash, Git, Node.js 24 and `buildctl`. It has a read-only 
 
 ## Install
 
+**New installation:** [install the operator once](charts/forgejo-krunner-operator/README.md#install), then [create and verify a runner](docs/operator-migration.md). An administrator grants access to a repository. Each runner needs just one namespaced resource, with managed registration or an approved existing Secret. BuildKit and its persistent cache are optional.
+
+**Already running the per-runner chart?** [Cut over without duplicate polling](docs/operator-migration.md#migrate-or-roll-back) or keep the legacy installation below. [Troubleshoot the operator by status](docs/operator-recovery.md).
+
+### Legacy per-runner chart
+
 Use Helm on Linux Kubernetes 1.33+ with NetworkPolicy enforcement. The chart runs one job at a time. No BuildKit server is required.
 
 Create a repository runner in Forgejo. Export `FORGEJO_URL`, `RUNNER_UUID` and `RUNNER_TOKEN` (the runner's own token, not a registration token). Keep the token outside Helm:
@@ -168,9 +174,9 @@ To rebuild this project's images, set the Forgejo variable `BUILDKIT_HOST=tcp://
 
 ## Publishing a release
 
-Push a stable `vX.Y.Z` tag on GitHub. The [release workflow](.github/workflows/release.yml) uses `GITHUB_TOKEN` to publish `ghcr.io/<owner>/forgejo-krunner` and `ghcr.io/<owner>/ci-ubuntu`, then attaches `forgejo-krunner.tgz` to the release. The chart version is the tag without `v`.
+On a stable `vX.Y.Z` tag the [release workflow](.github/workflows/release.yml) publishes the `forgejo-krunner`, `ci-ubuntu` and `forgejo-krunner-operator` images under `ghcr.io/<owner>`. It pins the image digests in the charts, attaches `forgejo-krunner.tgz` (legacy) and `forgejo-krunner-operator.tgz` to the release, and publishes both charts under `oci://ghcr.io/<owner>/charts/` at version `X.Y.Z`.
 
-The same chart is published to `oci://ghcr.io/<owner>/charts/forgejo-krunner`. On first publication, make the chart and both image packages public in GitHub Packages for anonymous installation. A public GitHub repository does not automatically make new packages public.
+For anonymous installation, make the chart and image packages public in GitHub Packages. A public repository does not automatically make new packages public.
 
 ## Development
 

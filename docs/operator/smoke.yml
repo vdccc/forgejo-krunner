@@ -1,0 +1,14 @@
+name: KRunner smoke test
+"on": workflow_dispatch
+jobs:
+  smoke:
+    runs-on: krunner-canary
+    steps:
+      - name: Write workspace file
+        run: printf 'hello\n' > marker
+      - name: Read it from the next step
+        run: |
+          test "$(cat marker)" = hello
+          test "$(id -u)" = 1000
+          git --version
+          node --version

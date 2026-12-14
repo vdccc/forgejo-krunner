@@ -1,0 +1,10 @@
+apiVersion: krunner.vdccc.github.io/v1alpha1
+kind: ForgejoInstance
+metadata:
+  name: forge
+spec:
+  baseURL: https://forgejo.example.org
+  grants:
+    - repository: example/project
+      namespaces: [ci-runners]
+      apiTokenSecretName: forgejo-project-owner

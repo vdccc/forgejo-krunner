@@ -1,0 +1,23 @@
+# Release packages can set these three digests. Source installs must supply them.
+operatorImage: ""
+pluginImage: ""
+jobImage: ""
+# Optional image pull Secrets for the manager Pod only, in its namespace.
+imagePullSecrets: []
+
+# Existing, trusted control namespaces. No wildcard or implicit all-namespaces.
+runnerNamespaces: []
+# Leave empty to store Forgejo API credentials in the operator namespace.
+credentialNamespace: ""
+clusterDomain: cluster.local
+leaderElect: true
+
+# Opt-in cluster feature. Install cert-manager first. Enabling this does not
+# provision builders unless the instance grant and the runner also opt in.
+buildkit:
+  enabled: false
+  image: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+
+resources:
+  requests: {cpu: 20m, memory: 48Mi}
+  limits: {memory: 256Mi}

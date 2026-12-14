@@ -38,6 +38,7 @@ jobs:
           }
           publish plugin forgejo-krunner PLUGIN_IMAGE
           publish ubuntu ci-ubuntu JOB_IMAGE
+          publish operator forgejo-krunner-operator OPERATOR_IMAGE
 
       - name: Package and validate the Helm chart
         shell: bash
@@ -57,14 +58,29 @@ jobs:
           helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 \
             --set buildkit.enabled=true,buildkit.certManager.enabled=true >/dev/null
 
-      - name: Publish OCI chart
+      - name: Package and validate the operator chart
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          chart=charts/forgejo-krunner-operator
+          yq -i '.operatorImage = strenv(OPERATOR_IMAGE) | .pluginImage = strenv(PLUGIN_IMAGE) | .jobImage = strenv(JOB_IMAGE)' "$chart/values.yaml"
+          flags=(-n krunner-system --set-string 'runnerNamespaces[0]=ci')
+          helm lint "$chart" "${flags[@]}" --kube-version 1.33.0
+          helm package "$chart" --version "$version" --app-version "$GITHUB_REF_NAME"
+          mv "forgejo-krunner-operator-$version.tgz" forgejo-krunner-operator.tgz
+          helm template krunner-operator forgejo-krunner-operator.tgz "${flags[@]}" --kube-version 1.33.0 --include-crds >/dev/null
+          helm template krunner-operator forgejo-krunner-operator.tgz "${flags[@]}" --kube-version 1.33.0 --include-crds --set buildkit.enabled=true >/dev/null
+
+      - name: Publish OCI charts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm push forgejo-krunner.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          helm push forgejo-krunner-operator.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" forgejo-krunner.tgz --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" forgejo-krunner.tgz forgejo-krunner-operator.tgz --verify-tag --generate-notes

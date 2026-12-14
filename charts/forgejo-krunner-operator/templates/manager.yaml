@@ -1,0 +1,83 @@
+{{- include "krunner.validate" . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "krunner.name" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "krunner.name" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "krunner.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "krunner.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "krunner.name" . }}
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: manager
+          image: {{ .Values.operatorImage | quote }}
+          args:
+            - {{ printf "--runner-namespaces=%s" (join "," .Values.runnerNamespaces) | quote }}
+            - {{ printf "--credential-namespace=%s" (default .Release.Namespace .Values.credentialNamespace) | quote }}
+            - {{ printf "--plugin-image=%s" .Values.pluginImage | quote }}
+            - {{ printf "--job-image=%s" .Values.jobImage | quote }}
+            - {{ printf "--buildkit-image=%s" .Values.buildkit.image | quote }}
+            - {{ printf "--cluster-domain=%s" .Values.clusterDomain | quote }}
+            - --enable-buildkit={{ .Values.buildkit.enabled }}
+            - --leader-elect={{ .Values.leaderElect }}
+            - --health-probe-bind-address=:8081
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: health
+              containerPort: 8081
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            periodSeconds: 5
