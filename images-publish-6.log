@@ -1,0 +1,912 @@
+2026-12-18T21:26:56.9910648Z Runner 9dea8dde-d48b-403e-8e1a-4023bb401ba7 (version:v13.3.0) received task 6 of job publish, triggered by event: push
+2026-12-18T21:26:56.9978025Z workflow prepared
+2026-12-18T21:26:56.9981080Z 🔌 Connecting to plugin k8s at unix:///run/krunner/backend.sock
+2026-12-18T21:26:57.0001982Z plugin manages image pull internally
+2026-12-18T21:26:58.1126297Z ⭐ Run Main Check out the triggering commit
+2026-12-18T21:26:58.9975537Z From https://git.miyu.qihei.wang/Applications/kolibri
+2026-12-18T21:26:58.9976015Z  * branch            da388352d80800b369ce89eb8524783365d3aba6 -> FETCH_HEAD
+2026-12-18T21:27:00.0474035Z #1 [internal] load build definition from chart.Dockerfile
+2026-12-18T21:27:00.0474561Z #1 transferring dockerfile: 1.28kB done
+2026-12-18T21:27:00.0475224Z #1 DONE 0.0s
+2026-12-18T21:27:00.0475450Z 
+2026-12-18T21:27:00.0475655Z #2 resolve image config for docker-image://docker.io/docker/dockerfile:1
+2026-12-18T21:27:00.8062973Z #2 DONE 0.9s
+2026-12-18T21:27:00.9669204Z 
+2026-12-18T21:27:00.9669621Z #3 docker-image://docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+2026-12-18T21:27:00.9669758Z #3 resolve docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 done
+2026-12-18T21:27:00.9669908Z #3 CACHED
+2026-12-18T21:27:01.0550107Z 
+2026-12-18T21:27:01.0550641Z #4 [internal] load metadata for docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+2026-12-18T21:27:02.2238559Z #4 DONE 1.2s
+2026-12-18T21:27:02.3271139Z 
+2026-12-18T21:27:02.3271842Z #5 [internal] load .dockerignore
+2026-12-18T21:27:02.3272032Z #5 transferring context: 2B done
+2026-12-18T21:27:02.3272128Z #5 DONE 0.0s
+2026-12-18T21:27:02.3272251Z 
+2026-12-18T21:27:02.3272356Z #6 [build 2/8] ADD --checksum=sha256:258e830a9e613c8a7a302d6059b4bb3b9758f2f3e1bb8ea0d707ce10a9a72fea https://get.helm.sh/helm-v3.20.2-linux-amd64.tar.gz /tmp/helm.tar.gz
+2026-12-18T21:27:02.3272529Z #6 DONE 0.0s
+2026-12-18T21:27:02.3272630Z 
+2026-12-18T21:27:02.3272724Z #7 [build 4/8] ADD --chmod=0755 --checksum=sha256:1bb99e1019e23de33c7e6afc23e93dad72aad6cf2cb03c797f068ea79814ddb0 https://github.com/mikefarah/yq/releases/download/v4.47.2/yq_linux_amd64 /usr/local/bin/yq
+2026-12-18T21:27:02.3272883Z #7 DONE 0.0s
+2026-12-18T21:27:02.3272962Z 
+2026-12-18T21:27:02.3273079Z #8 [internal] load build context
+2026-12-18T21:27:02.3273180Z #8 DONE 0.0s
+2026-12-18T21:27:02.3273294Z 
+2026-12-18T21:27:02.3273383Z #9 [build 1/8] FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+2026-12-18T21:27:02.3273482Z #9 resolve docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 done
+2026-12-18T21:27:02.5037765Z #9 ...
+2026-12-18T21:27:02.5038164Z 
+2026-12-18T21:27:02.5038378Z #8 [internal] load build context
+2026-12-18T21:27:02.5038539Z #8 transferring context: 18.87kB done
+2026-12-18T21:27:02.5038688Z #8 DONE 0.0s
+2026-12-18T21:27:02.5038820Z 
+2026-12-18T21:27:02.5038974Z #9 [build 1/8] FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+2026-12-18T21:27:02.5072403Z #9 sha256:245c91b0e5fdf53496508e0512203aedfb2d8e88a84e17c78745832cfec9fa71 3.15MB / 29.79MB 0.2s
+2026-12-18T21:27:02.6498938Z #9 sha256:245c91b0e5fdf53496508e0512203aedfb2d8e88a84e17c78745832cfec9fa71 29.36MB / 29.79MB 0.3s
+2026-12-18T21:27:02.8735634Z #9 ...
+2026-12-18T21:27:02.8739143Z 
+2026-12-18T21:27:02.8739410Z #7 [build 4/8] ADD --chmod=0755 --checksum=sha256:1bb99e1019e23de33c7e6afc23e93dad72aad6cf2cb03c797f068ea79814ddb0 https://github.com/mikefarah/yq/releases/download/v4.47.2/yq_linux_amd64 /usr/local/bin/yq
+2026-12-18T21:27:02.8739569Z #7 DONE 0.4s
+2026-12-18T21:27:02.8739662Z 
+2026-12-18T21:27:02.8739772Z #9 [build 1/8] FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+2026-12-18T21:27:02.8740054Z #9 sha256:245c91b0e5fdf53496508e0512203aedfb2d8e88a84e17c78745832cfec9fa71 29.79MB / 29.79MB 0.3s done
+2026-12-18T21:27:02.8740178Z #9 extracting sha256:245c91b0e5fdf53496508e0512203aedfb2d8e88a84e17c78745832cfec9fa71
+2026-12-18T21:27:03.6956523Z #9 extracting sha256:245c91b0e5fdf53496508e0512203aedfb2d8e88a84e17c78745832cfec9fa71 1.0s done
+2026-12-18T21:27:03.6956908Z #9 DONE 1.4s
+2026-12-18T21:27:03.6957130Z 
+2026-12-18T21:27:03.6957228Z #6 [build 2/8] ADD --checksum=sha256:258e830a9e613c8a7a302d6059b4bb3b9758f2f3e1bb8ea0d707ce10a9a72fea https://get.helm.sh/helm-v3.20.2-linux-amd64.tar.gz /tmp/helm.tar.gz
+2026-12-18T21:27:08.1673794Z #6 DONE 5.8s
+2026-12-18T21:27:08.3921773Z 
+2026-12-18T21:27:08.3922165Z #10 [build 2/8] ADD --checksum=sha256:258e830a9e613c8a7a302d6059b4bb3b9758f2f3e1bb8ea0d707ce10a9a72fea https://get.helm.sh/helm-v3.20.2-linux-amd64.tar.gz /tmp/helm.tar.gz
+2026-12-18T21:27:08.5668667Z #10 DONE 0.3s
+2026-12-18T21:27:08.7193829Z 
+2026-12-18T21:27:08.7194333Z #11 [build 3/8] RUN tar -xzf /tmp/helm.tar.gz --strip-components=1 -C /usr/local/bin linux-amd64/helm
+2026-12-18T21:27:09.2202319Z #11 DONE 0.7s
+2026-12-18T21:27:09.4642553Z 
+2026-12-18T21:27:09.4643188Z #12 [build 4/8] ADD --chmod=0755 --checksum=sha256:1bb99e1019e23de33c7e6afc23e93dad72aad6cf2cb03c797f068ea79814ddb0 https://github.com/mikefarah/yq/releases/download/v4.47.2/yq_linux_amd64 /usr/local/bin/yq
+2026-12-18T21:27:09.4643483Z #12 DONE 0.0s
+2026-12-18T21:27:09.4643621Z 
+2026-12-18T21:27:09.4643751Z #13 [build 5/8] WORKDIR /src
+2026-12-18T21:27:09.4643945Z #13 DONE 0.0s
+2026-12-18T21:27:09.4644086Z 
+2026-12-18T21:27:09.4644175Z #14 [build 6/8] COPY kolibri/ kolibri/
+2026-12-18T21:27:09.4644266Z #14 DONE 0.0s
+2026-12-18T21:27:09.4644473Z 
+2026-12-18T21:27:09.4644560Z #15 [build 7/8] COPY values-vps.yaml .
+2026-12-18T21:27:09.4644698Z #15 DONE 0.0s
+2026-12-18T21:27:09.4644779Z 
+2026-12-18T21:27:09.4645253Z #16 [build 8/8] RUN --network=none yq -i '  .imagePullSecret = "forgejo-registry" |   .shell *= load("values-vps.yaml").shell |   .bot.image = strenv(IMAGE_NAMESPACE) + "/kolibri" |   .browser.image = strenv(IMAGE_NAMESPACE) + "/kolibri-browser" |   .shell.image = strenv(IMAGE_NAMESPACE) + "/kolibri-shell-lite" |   (.bot.tag, .browser.tag, .shell.tag) = strenv(REVISION)' kolibri/values.yaml   && helm lint kolibri --strict   && mkdir /out   && helm package kolibri --version "0.1.1797629219" --app-version "da388352d80800b369ce89eb8524783365d3aba6" -d /out
+2026-12-18T21:27:09.4735261Z #16 0.160 ==> Linting kolibri
+2026-12-18T21:27:09.4735736Z #16 0.160 [INFO] Chart.yaml: icon is recommended
+2026-12-18T21:27:09.4736251Z #16 0.160 
+2026-12-18T21:27:09.4736352Z #16 0.160 1 chart(s) linted, 0 chart(s) failed
+2026-12-18T21:27:09.6024161Z #16 0.212 Successfully packaged chart and saved it to: /out/kolibri-0.1.1797629219.tgz
+2026-12-18T21:27:09.6024551Z #16 DONE 0.2s
+2026-12-18T21:27:09.6024817Z 
+2026-12-18T21:27:09.6025056Z #17 [stage-1 1/1] COPY --from=build /out/ /
+2026-12-18T21:27:09.6399867Z #17 DONE 0.0s
+2026-12-18T21:27:09.6400260Z 
+2026-12-18T21:27:09.6400375Z #18 exporting to client directory
+2026-12-18T21:27:09.6400576Z #18 copying files 5.17kB done
+2026-12-18T21:27:09.6400691Z #18 DONE 0.0s
+2026-12-18T21:27:09.6448255Z Building git.miyu.qihei.wang/robot/kolibri:da388352d80800b369ce89eb8524783365d3aba6
+2026-12-18T21:27:09.8311157Z #1 [internal] load build definition from bot.Dockerfile
+2026-12-18T21:27:09.8311537Z #1 transferring dockerfile: 1.59kB done
+2026-12-18T21:27:09.8311704Z #1 DONE 0.0s
+2026-12-18T21:27:09.8311803Z 
+2026-12-18T21:27:09.8311955Z #2 resolve image config for docker-image://docker.io/docker/dockerfile:1
+2026-12-18T21:27:09.8682338Z #2 DONE 0.2s
+2026-12-18T21:27:09.9890314Z 
+2026-12-18T21:27:09.9890848Z #3 docker-image://docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+2026-12-18T21:27:09.9891001Z #3 resolve docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 done
+2026-12-18T21:27:09.9891108Z #3 CACHED
+2026-12-18T21:27:09.9891279Z 
+2026-12-18T21:27:09.9891532Z #4 [internal] load metadata for docker.io/library/alpine:3.24
+2026-12-18T21:27:10.9737777Z #4 DONE 1.0s
+2026-12-18T21:27:10.9738215Z 
+2026-12-18T21:27:10.9738465Z #5 [internal] load metadata for docker.io/library/elixir:1.20.5-otp-29-alpine
+2026-12-18T21:27:11.0861902Z #5 DONE 1.1s
+2026-12-18T21:27:11.0862280Z 
+2026-12-18T21:27:11.0862394Z #6 [internal] load .dockerignore
+2026-12-18T21:27:11.0862496Z #6 transferring context: 282B done
+2026-12-18T21:27:11.0862582Z #6 DONE 0.0s
+2026-12-18T21:27:11.1886366Z 
+2026-12-18T21:27:11.1887037Z #7 [internal] load build context
+2026-12-18T21:27:11.1890126Z #7 transferring context: 1.58MB 0.1s done
+2026-12-18T21:27:11.1890389Z #7 DONE 0.1s
+2026-12-18T21:27:11.1890492Z 
+2026-12-18T21:27:11.1890660Z #8 [runtime 1/4] FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+2026-12-18T21:27:11.1890761Z #8 resolve docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf 0.0s done
+2026-12-18T21:27:11.2877701Z #8 sha256:881fc932939efef04ca120ad44bbd2c0917851eb247aa4995428afb1e80ede17 3.85MB / 3.85MB 0.2s
+2026-12-18T21:27:11.3917584Z #8 sha256:881fc932939efef04ca120ad44bbd2c0917851eb247aa4995428afb1e80ede17 3.85MB / 3.85MB 0.2s done
+2026-12-18T21:27:11.3918029Z #8 extracting sha256:881fc932939efef04ca120ad44bbd2c0917851eb247aa4995428afb1e80ede17 0.1s done
+2026-12-18T21:27:11.3918152Z #8 DONE 0.3s
+2026-12-18T21:27:11.3918249Z 
+2026-12-18T21:27:11.3918391Z #9 [build  1/15] FROM docker.io/library/elixir:1.20.5-otp-29-alpine@sha256:abe52639bd088d302f8ee0ffdea81cc4d4e9323394292f286f031bb42d37ddaa
+2026-12-18T21:27:11.3918506Z #9 resolve docker.io/library/elixir:1.20.5-otp-29-alpine@sha256:abe52639bd088d302f8ee0ffdea81cc4d4e9323394292f286f031bb42d37ddaa 0.0s done
+2026-12-18T21:27:11.3918805Z #9 sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 0B / 53.09MB 0.2s
+2026-12-18T21:27:11.3919023Z #9 sha256:b380898fe7cf18a09a99785522f2be1604b1e209bfd46ad149fcea7e2bb7322b 0B / 8.16MB 0.2s
+2026-12-18T21:27:11.3919242Z #9 sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1 0B / 3.87MB 0.2s
+2026-12-18T21:27:11.5766153Z #9 sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1 3.87MB / 3.87MB 0.3s done
+2026-12-18T21:27:11.5766536Z #9 extracting sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1 0.1s done
+2026-12-18T21:27:11.7450257Z #9 sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 7.34MB / 53.09MB 0.6s
+2026-12-18T21:27:11.8932119Z #9 sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 15.73MB / 53.09MB 0.8s
+2026-12-18T21:27:11.8932516Z #9 sha256:b380898fe7cf18a09a99785522f2be1604b1e209bfd46ad149fcea7e2bb7322b 2.10MB / 8.16MB 0.8s
+2026-12-18T21:27:12.0467747Z #9 sha256:b380898fe7cf18a09a99785522f2be1604b1e209bfd46ad149fcea7e2bb7322b 8.16MB / 8.16MB 0.9s done
+2026-12-18T21:27:12.1478036Z #9 sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 18.87MB / 53.09MB 0.9s
+2026-12-18T21:27:12.2498173Z #9 sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 27.26MB / 53.09MB 1.1s
+2026-12-18T21:27:12.4114339Z #9 sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 33.55MB / 53.09MB 1.2s
+2026-12-18T21:27:12.5178415Z #9 sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 36.70MB / 53.09MB 1.4s
+2026-12-18T21:27:12.7306047Z #9 sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 45.09MB / 53.09MB 1.5s
+2026-12-18T21:27:12.8441156Z #9 sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 53.09MB / 53.09MB 1.7s done
+2026-12-18T21:27:13.0462303Z #9 extracting sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89
+2026-12-18T21:27:14.3996737Z #9 extracting sha256:7946c35455e2eb260ccee5ecd2a8472a4f11209d3d0b815b05325911ccebaa89 1.5s done
+2026-12-18T21:27:14.3997845Z #9 DONE 3.3s
+2026-12-18T21:27:14.3997992Z 
+2026-12-18T21:27:14.3998108Z #10 [runtime 2/4] RUN apk add --no-cache cairo ca-certificates ffmpeg libgcc liblksctp libstdc++ ncurses-libs openssl   && addgroup -S -g 101 kolibri   && adduser -S -u 100 -G kolibri -h /app kolibri
+2026-12-18T21:27:14.3998234Z #10 0.667 (  1/121) Upgrading libcrypto3 (3.5.9-r0 -> 3.5.10-r0)
+2026-12-18T21:27:14.3998336Z #10 0.720 (  2/121) Upgrading libssl3 (3.5.9-r0 -> 3.5.10-r0)
+2026-12-18T21:27:14.3998436Z #10 0.734 (  3/121) Installing ca-certificates (20261020-r0)
+2026-12-18T21:27:14.3998533Z #10 0.754 (  4/121) Installing libxau (1.0.12-r0)
+2026-12-18T21:27:14.3998625Z #10 0.760 (  5/121) Installing libmd (1.2.0-r0)
+2026-12-18T21:27:14.3998720Z #10 0.766 (  6/121) Installing libbsd (0.12.2-r0)
+2026-12-18T21:27:14.3998817Z #10 0.782 (  7/121) Installing libxdmcp (1.1.5-r1)
+2026-12-18T21:27:14.4000441Z #10 0.782 (  8/121) Installing libxcb (1.17.0-r2)
+2026-12-18T21:27:14.4001319Z #10 0.798 (  9/121) Installing libx11 (1.8.14-r0)
+2026-12-18T21:27:14.4001423Z #10 0.846 ( 10/121) Installing libxext (1.3.7-r0)
+2026-12-18T21:27:14.4001514Z #10 0.852 ( 11/121) Installing libxrender (0.9.13-r0)
+2026-12-18T21:27:14.4001604Z #10 0.857 ( 12/121) Installing libexpat (2.11.0-r0)
+2026-12-18T21:27:14.4001704Z #10 0.864 ( 13/121) Installing brotli-libs (1.2.1-r0)
+2026-12-18T21:27:14.4001968Z #10 0.878 ( 14/121) Installing libbz2 (1.0.8-r6)
+2026-12-18T21:27:14.4002054Z #10 0.884 ( 15/121) Installing libpng (1.6.59-r0)
+2026-12-18T21:27:14.4002148Z #10 0.891 ( 16/121) Installing freetype (2.14.3-r0)
+2026-12-18T21:27:14.4002234Z #10 0.904 ( 17/121) Installing fontconfig (2.17.1-r1)
+2026-12-18T21:27:14.4002337Z #10 0.921 ( 18/121) Installing pixman (0.46.4-r0)
+2026-12-18T21:27:14.4002426Z #10 0.932 ( 19/121) Installing cairo (1.18.4-r1)
+2026-12-18T21:27:14.4002508Z #10 0.948 ( 20/121) Installing libSvtAv1Enc (4.1.0-r0)
+2026-12-18T21:27:14.4002922Z #10 1.019 ( 21/121) Installing aom-libs (3.14.1-r0)
+2026-12-18T21:27:14.4003018Z #10 1.092 ( 22/121) Installing hwdata-pci (0.408-r0)
+2026-12-18T21:27:14.4003117Z #10 1.115 ( 23/121) Installing libpciaccess (0.19-r0)
+2026-12-18T21:27:14.4003215Z #10 1.115 ( 24/121) Installing libdrm (2.4.134-r0)
+2026-12-18T21:27:14.4003301Z #10 1.125 ( 25/121) Installing libxfixes (6.0.2-r0)
+2026-12-18T21:27:14.4003386Z #10 1.130 ( 26/121) Installing libffi (3.8.3-r0)
+2026-12-18T21:27:14.4003663Z #10 1.136 ( 27/121) Installing wayland-libs-client (1.25.0-r0)
+2026-12-18T21:27:14.4003761Z #10 1.140 ( 28/121) Installing libva (2.23.0-r0)
+2026-12-18T21:27:14.4003849Z #10 1.147 ( 29/121) Installing libvdpau (1.5-r4)
+2026-12-18T21:27:14.4003943Z #10 1.153 ( 30/121) Installing libgcc (15.2.0-r5)
+2026-12-18T21:27:14.4004025Z #10 1.160 ( 31/121) Installing libstdc++ (15.2.0-r5)
+2026-12-18T21:27:14.4004132Z #10 1.186 ( 32/121) Installing libvpl (2.15.0-r1)
+2026-12-18T21:27:14.4005220Z #10 1.218 ( 33/121) Installing ffmpeg-libavutil (8.1.4-r0)
+2026-12-18T21:27:14.4005402Z #10 1.233 ( 34/121) Installing libdav1d (1.5.3-r0)
+2026-12-18T21:27:14.4005664Z #10 1.257 ( 35/121) Installing libhwy (1.3.0-r0)
+2026-12-18T21:27:14.4005756Z #10 1.264 ( 36/121) Installing lcms2 (2.19-r0)
+2026-12-18T21:27:14.4005862Z #10 1.274 ( 37/121) Installing libjxl (0.11.2-r1)
+2026-12-18T21:27:14.4005950Z #10 1.319 ( 38/121) Installing lame-libs (3.100-r5)
+2026-12-18T21:27:14.4006036Z #10 1.328 ( 39/121) Installing opus (1.6.1-r0)
+2026-12-18T21:27:14.4006117Z #10 1.338 ( 40/121) Installing rav1e-libs (0.8.1-r0)
+2026-12-18T21:27:14.4006206Z #10 1.365 ( 41/121) Installing libgomp (15.2.0-r5)
+2026-12-18T21:27:14.4006441Z #10 1.373 ( 42/121) Installing soxr (0.1.3-r7)
+2026-12-18T21:27:14.4006529Z #10 1.388 ( 43/121) Installing ffmpeg-libswresample (8.1.4-r0)
+2026-12-18T21:27:14.4006631Z #10 1.395 ( 44/121) Installing libogg (1.3.6-r0)
+2026-12-18T21:27:14.4006717Z #10 1.399 ( 45/121) Installing libtheora (1.2.0-r1)
+2026-12-18T21:27:14.4006808Z #10 1.412 ( 46/121) Installing libvorbis (1.3.7-r2)
+2026-12-18T21:27:14.4006903Z #10 1.423 ( 47/121) Installing libvpx (1.15.2-r1)
+2026-12-18T21:27:14.4006989Z #10 1.460 ( 48/121) Installing libsharpyuv (1.6.0-r0)
+2026-12-18T21:27:14.4007205Z #10 1.465 ( 49/121) Installing libwebp (1.6.0-r0)
+2026-12-18T21:27:14.4007294Z #10 1.475 ( 50/121) Installing libwebpmux (1.6.0-r0)
+2026-12-18T21:27:14.4007387Z #10 1.480 ( 51/121) Installing x264-libs (0.164.3108-r1)
+2026-12-18T21:27:14.4007568Z #10 1.513 ( 52/121) Installing numactl (2.0.19-r0)
+2026-12-18T21:27:14.4007656Z #10 1.518 ( 53/121) Installing x265-libs (4.1-r0)
+2026-12-18T21:27:14.4007743Z #10 1.653 ( 54/121) Installing xvidcore (1.3.7-r2)
+2026-12-18T21:27:14.4008476Z #10 1.661 ( 55/121) Installing ffmpeg-libavcodec (8.1.4-r0)
+2026-12-18T21:27:14.4008577Z #10 1.907 ( 56/121) Installing alsa-lib (1.2.15.3-r0)
+2026-12-18T21:27:14.4008829Z #10 1.929 ( 57/121) Installing fribidi (1.0.16-r3)
+2026-12-18T21:27:14.4008926Z #10 1.935 ( 58/121) Installing libintl (1.0-r0)
+2026-12-18T21:27:14.4009008Z #10 1.944 ( 59/121) Installing libeconf (0.8.3-r0)
+2026-12-18T21:27:14.4009105Z #10 1.949 ( 60/121) Installing libblkid (2.42.3-r1)
+2026-12-18T21:27:14.4009200Z #10 1.955 ( 61/121) Installing libmount (2.42.3-r1)
+2026-12-18T21:27:14.4009333Z #10 1.993 ( 62/121) Installing pcre2 (10.49-r0)
+2026-12-18T21:27:14.4013948Z #10 2.004 ( 63/121) Installing glib (2.88.4-r0)
+2026-12-18T21:27:14.4014158Z #10 2.060 ( 64/121) Installing graphite2 (1.3.14-r6)
+2026-12-18T21:27:14.4014273Z #10 2.080 ( 65/121) Installing harfbuzz (13.2.1-r0)
+2026-12-18T21:27:14.4014362Z #10 2.102 ( 66/121) Installing libunibreak (6.1-r0)
+2026-12-18T21:27:14.4014506Z #10 2.108 ( 67/121) Installing libass (0.17.4-r1)
+2026-12-18T21:27:14.4014610Z #10 2.115 ( 68/121) Installing libudfread (1.2.0-r1)
+2026-12-18T21:27:14.4014717Z #10 2.120 ( 69/121) Installing libbluray (1.4.0-r0)
+2026-12-18T21:27:14.4014810Z #10 2.129 ( 70/121) Installing libdvdcss (1.4.3-r0)
+2026-12-18T21:27:14.4015023Z #10 2.137 ( 71/121) Installing libdvdread (6.1.3-r2)
+2026-12-18T21:27:14.4015121Z #10 2.143 ( 72/121) Installing libdvdnav (6.1.1-r1)
+2026-12-18T21:27:14.4015209Z #10 2.150 ( 73/121) Installing mpg123-libs (1.33.5-r0)
+2026-12-18T21:27:14.4015309Z #10 2.158 ( 74/121) Installing libopenmpt (0.8.10-r0)
+2026-12-18T21:27:14.4015394Z #10 2.182 ( 75/121) Installing cjson (1.7.19-r1)
+2026-12-18T21:27:14.4015477Z #10 2.187 ( 76/121) Installing mbedtls3 (3.6.8-r0)
+2026-12-18T21:27:14.4015562Z #10 2.203 ( 77/121) Installing librist (0.2.15-r0)
+2026-12-18T21:27:14.4015641Z #10 2.210 ( 78/121) Installing libsrt (1.5.3-r1)
+2026-12-18T21:27:14.4015744Z #10 2.225 ( 79/121) Installing libssh (0.12.2-r0)
+2026-12-18T21:27:14.4015826Z #10 2.234 ( 80/121) Installing xz-libs (5.8.5-r0)
+2026-12-18T21:27:14.4015908Z #10 2.244 ( 81/121) Installing libxml2 (2.13.9-r5)
+2026-12-18T21:27:14.4015990Z #10 2.258 ( 82/121) Installing libsodium (1.0.22-r0)
+2026-12-18T21:27:14.4018714Z #10 2.266 ( 83/121) Installing libzmq (4.3.5-r2)
+2026-12-18T21:27:14.4018809Z #10 2.285 ( 84/121) Installing ffmpeg-libavformat (8.1.4-r0)
+2026-12-18T21:27:14.4018897Z #10 2.321 ( 85/121) Installing serd-libs (0.32.8-r0)
+2026-12-18T21:27:14.4018977Z #10 2.327 ( 86/121) Installing zix-libs (0.8.0-r0)
+2026-12-18T21:27:14.4019056Z #10 2.332 ( 87/121) Installing sord-libs (0.16.22-r0)
+2026-12-18T21:27:14.4019145Z #10 2.344 ( 88/121) Installing sratom (0.6.20-r0)
+2026-12-18T21:27:14.4019226Z #10 2.344 ( 89/121) Installing lilv-libs (0.24.26-r1)
+2026-12-18T21:27:14.4019306Z #10 2.348 ( 90/121) Installing libdovi (3.3.2-r0)
+2026-12-18T21:27:14.4019386Z #10 2.358 ( 91/121) Installing spirv-tools (1.4.341.0-r0)
+2026-12-18T21:27:14.4019468Z #10 2.409 ( 92/121) Installing glslang-libs (1.4.341.0-r0)
+2026-12-18T21:27:14.4019560Z #10 2.431 ( 93/121) Installing shaderc (2026.1-r0)
+2026-12-18T21:27:14.4019657Z #10 2.446 ( 94/121) Installing vulkan-loader (1.4.347-r0)
+2026-12-18T21:27:14.4019902Z #10 2.456 ( 95/121) Installing libplacebo (7.360.1-r0)
+2026-12-18T21:27:14.4019988Z #10 2.478 ( 96/121) Installing ffmpeg-libswscale (8.1.4-r0)
+2026-12-18T21:27:14.4020075Z #10 2.494 ( 97/121) Installing vidstab (1.1.1-r0)
+2026-12-18T21:27:14.4020161Z #10 2.500 ( 98/121) Installing zimg (3.0.6-r0)
+2026-12-18T21:27:14.4020240Z #10 2.517 ( 99/121) Installing ffmpeg-libavfilter (8.1.4-r0)
+2026-12-18T21:27:14.4020322Z #10 2.576 (100/121) Installing libasyncns (0.8-r5)
+2026-12-18T21:27:14.4020405Z #10 2.581 (101/121) Installing dbus-libs (1.16.6-r0)
+2026-12-18T21:27:14.4020499Z #10 2.590 (102/121) Installing libltdl (2.6.0-r1)
+2026-12-18T21:27:14.4020580Z #10 2.596 (103/121) Installing orc (0.4.41-r0)
+2026-12-18T21:27:14.4020659Z #10 2.604 (104/121) Installing libflac (1.4.3-r2)
+2026-12-18T21:27:14.4020738Z #10 2.613 (105/121) Installing libsndfile (1.2.2-r2)
+2026-12-18T21:27:14.4020822Z #10 2.624 (106/121) Installing speexdsp (1.2.1-r2)
+2026-12-18T21:27:14.4020907Z #10 2.630 (107/121) Installing tdb-libs (1.4.15-r1)
+2026-12-18T21:27:14.4020985Z #10 2.636 (108/121) Installing libpulse (17.0-r7)
+2026-12-18T21:27:14.4021070Z #10 2.657 (109/121) Installing libjpeg-turbo (3.1.3-r0)
+2026-12-18T21:27:14.4021151Z #10 2.668 (110/121) Installing json-c (0.18-r1)
+2026-12-18T21:27:14.4021237Z #10 2.674 (111/121) Installing v4l-utils-libs (1.32.0-r1)
+2026-12-18T21:27:14.4021325Z #10 2.686 (112/121) Installing ffmpeg-libavdevice (8.1.4-r0)
+2026-12-18T21:27:14.4021406Z #10 2.693 (113/121) Installing ffmpeg (8.1.4-r0)
+2026-12-18T21:27:14.4021487Z #10 2.713 (114/121) Installing liblksctp (1.0.19-r5)
+2026-12-18T21:27:14.4021569Z #10 2.720 (115/121) Installing ncurses-terminfo-base (6.6_p20260516-r0)
+2026-12-18T21:27:14.4021661Z #10 2.731 (116/121) Installing libncursesw (6.6_p20260516-r0)
+2026-12-18T21:27:14.4021742Z #10 2.743 (117/121) Installing libformw (6.6_p20260516-r0)
+2026-12-18T21:27:14.4021833Z #10 2.749 (118/121) Installing libmenuw (6.6_p20260516-r0)
+2026-12-18T21:27:14.4021918Z #10 2.755 (119/121) Installing libpanelw (6.6_p20260516-r0)
+2026-12-18T21:27:14.4021997Z #10 2.760 (120/121) Installing ncurses-libs (6.6_p20260516-r0)
+2026-12-18T21:27:14.4022083Z #10 2.760 (121/121) Installing openssl (3.5.10-r0)
+2026-12-18T21:27:14.4022161Z #10 2.776 Executing busybox-1.37.0-r31.trigger
+2026-12-18T21:27:14.4022244Z #10 2.789 Executing ca-certificates-20261020-r0.trigger
+2026-12-18T21:27:14.4022323Z #10 2.864 Executing glib-2.88.4-r0.trigger
+2026-12-18T21:27:14.4022406Z #10 2.878 OK: 138.8 MiB in 135 packages
+2026-12-18T21:27:14.6128738Z #10 DONE 3.0s
+2026-12-18T21:27:14.6129303Z 
+2026-12-18T21:27:14.6129406Z #11 [runtime 3/4] WORKDIR /app
+2026-12-18T21:27:14.6129635Z #11 DONE 0.1s
+2026-12-18T21:27:14.6129723Z 
+2026-12-18T21:27:14.6129851Z #9 [build  1/15] FROM docker.io/library/elixir:1.20.5-otp-29-alpine@sha256:abe52639bd088d302f8ee0ffdea81cc4d4e9323394292f286f031bb42d37ddaa
+2026-12-18T21:27:14.6129969Z #9 extracting sha256:b380898fe7cf18a09a99785522f2be1604b1e209bfd46ad149fcea7e2bb7322b
+2026-12-18T21:27:14.6993110Z #9 extracting sha256:b380898fe7cf18a09a99785522f2be1604b1e209bfd46ad149fcea7e2bb7322b 0.3s done
+2026-12-18T21:27:14.6993774Z #9 DONE 3.6s
+2026-12-18T21:27:14.8629619Z 
+2026-12-18T21:27:14.8630100Z #12 [build  2/15] WORKDIR /app
+2026-12-18T21:27:14.8630219Z #12 DONE 0.0s
+2026-12-18T21:27:14.8630407Z 
+2026-12-18T21:27:14.8630510Z #13 [build  3/15] RUN --mount=type=cache,target=/root/.hex,sharing=locked     apk add --no-cache build-base cairo-dev pkgconf   && mix local.hex --force && mix local.rebar --force
+2026-12-18T21:27:15.3823940Z #13 0.670 (  1/117) Installing jansson (2.15.1-r0)
+2026-12-18T21:27:15.4997568Z #13 0.677 (  2/117) Installing zstd-libs (1.6.0-r1)
+2026-12-18T21:27:15.4998026Z #13 0.692 (  3/117) Installing binutils (2.45.1-r1)
+2026-12-18T21:27:15.4998144Z #13 0.787 (  4/117) Installing libmagic (5.48-r0)
+2026-12-18T21:27:15.6261472Z #13 0.820 (  5/117) Installing file (5.48-r0)
+2026-12-18T21:27:15.6262116Z #13 0.825 (  6/117) Installing libgcc-static (15.2.0-r9)
+2026-12-18T21:27:15.6262234Z #13 0.859 (  7/117) Installing libgomp (15.2.0-r9)
+2026-12-18T21:27:15.6262391Z #13 0.868 (  8/117) Installing libatomic (15.2.0-r9)
+2026-12-18T21:27:15.6262489Z #13 0.873 (  9/117) Installing gmp (6.3.0-r4)
+2026-12-18T21:27:15.6262621Z #13 0.884 ( 10/117) Installing isl26 (0.26-r2)
+2026-12-18T21:27:15.6262711Z #13 0.914 ( 11/117) Installing mpfr4 (4.2.2-r0)
+2026-12-18T21:27:15.7968387Z #13 0.928 ( 12/117) Installing mpc1 (1.3.1-r1)
+2026-12-18T21:27:15.7968984Z #13 0.934 ( 13/117) Installing gcc (15.2.0-r9)
+2026-12-18T21:27:17.1079905Z #13 2.396 ( 14/117) Installing libstdc++-dev (15.2.0-r9)
+2026-12-18T21:27:17.3003206Z #13 2.588 ( 15/117) Installing musl-dev (1.2.6-r7)
+2026-12-18T21:27:17.5324481Z #13 2.669 ( 16/117) Installing g++ (15.2.0-r9)
+2026-12-18T21:27:17.7729434Z #13 3.061 ( 17/117) Installing make (4.4.1-r4)
+2026-12-18T21:27:17.8752432Z #13 3.068 ( 18/117) Installing fortify-headers (3.0.2-r0)
+2026-12-18T21:27:17.8752976Z #13 3.073 ( 19/117) Installing patch (2.8.1-r0)
+2026-12-18T21:27:17.8753092Z #13 3.078 ( 20/117) Installing build-base (0.5-r4)
+2026-12-18T21:27:17.8753202Z #13 3.078 ( 21/117) Installing cairo-tools (1.18.4-r1)
+2026-12-18T21:27:17.8753344Z #13 3.083 ( 22/117) Installing libxau (1.0.12-r0)
+2026-12-18T21:27:17.8753491Z #13 3.088 ( 23/117) Installing libmd (1.3.0-r0)
+2026-12-18T21:27:17.8753595Z #13 3.092 ( 24/117) Installing libbsd (0.12.2-r0)
+2026-12-18T21:27:17.8753688Z #13 3.097 ( 25/117) Installing libxdmcp (1.1.5-r1)
+2026-12-18T21:27:17.8753780Z #13 3.101 ( 26/117) Installing libxcb (1.17.0-r2)
+2026-12-18T21:27:17.8753865Z #13 3.116 ( 27/117) Installing libx11 (1.8.14-r0)
+2026-12-18T21:27:17.8753948Z #13 3.158 ( 28/117) Installing libxext (1.3.7-r0)
+2026-12-18T21:27:17.8754039Z #13 3.163 ( 29/117) Installing libxrender (0.9.13-r0)
+2026-12-18T21:27:17.9764337Z #13 3.169 ( 30/117) Installing libexpat (2.11.0-r0)
+2026-12-18T21:27:17.9764720Z #13 3.175 ( 31/117) Installing brotli-libs (1.2.1-r0)
+2026-12-18T21:27:17.9765196Z #13 3.188 ( 32/117) Installing libbz2 (1.0.8-r6)
+2026-12-18T21:27:17.9765365Z #13 3.193 ( 33/117) Installing libpng (1.6.59-r0)
+2026-12-18T21:27:17.9765468Z #13 3.199 ( 34/117) Installing freetype (2.14.3-r0)
+2026-12-18T21:27:17.9765561Z #13 3.211 ( 35/117) Installing fontconfig (2.18.4-r0)
+2026-12-18T21:27:17.9765673Z #13 3.227 ( 36/117) Installing pixman (0.46.4-r0)
+2026-12-18T21:27:17.9765769Z #13 3.238 ( 37/117) Installing cairo (1.18.4-r1)
+2026-12-18T21:27:17.9765869Z #13 3.254 ( 38/117) Installing libffi (3.8.3-r0)
+2026-12-18T21:27:17.9765973Z #13 3.259 ( 39/117) Installing libintl (1.0-r0)
+2026-12-18T21:27:17.9766059Z #13 3.264 ( 40/117) Installing libeconf (0.8.8-r0)
+2026-12-18T21:27:18.0764232Z #13 3.269 ( 41/117) Installing libblkid (2.42.4-r3)
+2026-12-18T21:27:18.0764565Z #13 3.275 ( 42/117) Installing libmount (2.42.4-r3)
+2026-12-18T21:27:18.0764695Z #13 3.284 ( 43/117) Installing pcre2 (10.49-r0)
+2026-12-18T21:27:18.0764800Z #13 3.295 ( 44/117) Installing glib (2.90.2-r0)
+2026-12-18T21:27:18.0765042Z #13 3.347 ( 45/117) Installing cairo-gobject (1.18.4-r1)
+2026-12-18T21:27:18.0765135Z #13 3.352 ( 46/117) Installing expat (2.11.0-r0)
+2026-12-18T21:27:18.0765232Z #13 3.357 ( 47/117) Installing pkgconf (3.0.11-r0)
+2026-12-18T21:27:18.0765324Z #13 3.364 ( 48/117) Installing expat-dev (2.11.0-r0)
+2026-12-18T21:27:18.1982779Z #13 3.370 ( 49/117) Installing bzip2-dev (1.0.8-r6)
+2026-12-18T21:27:18.1983265Z #13 3.377 ( 50/117) Installing brotli (1.2.1-r0)
+2026-12-18T21:27:18.1983430Z #13 3.382 ( 51/117) Installing brotli-dev (1.2.1-r0)
+2026-12-18T21:27:18.1983601Z #13 3.388 ( 52/117) Installing zlib-dev (1.4-r0)
+2026-12-18T21:27:18.1983769Z #13 3.394 ( 53/117) Installing libpng-dev (1.6.59-r0)
+2026-12-18T21:27:18.1983917Z #13 3.403 ( 54/117) Installing freetype-dev (2.14.3-r0)
+2026-12-18T21:27:18.1984063Z #13 3.419 ( 55/117) Installing fontconfig-dev (2.18.4-r0)
+2026-12-18T21:27:18.1984201Z #13 3.425 ( 56/117) Installing xz-libs (5.8.5-r0)
+2026-12-18T21:27:18.1984340Z #13 3.432 ( 57/117) Installing libxml2 (2.13.9-r5)
+2026-12-18T21:27:18.1984485Z #13 3.447 ( 58/117) Installing libxml2-utils (2.13.9-r5)
+2026-12-18T21:27:18.1984621Z #13 3.457 ( 59/117) Installing docbook-xml (4.5-r10)
+2026-12-18T21:27:18.1984761Z #13 3.486   Executing docbook-xml-4.5-r10.post-install
+2026-12-18T21:27:18.3680949Z #13 3.496 ( 60/117) Installing libxslt (1.1.43-r4)
+2026-12-18T21:27:18.3681325Z #13 3.505 ( 61/117) Installing docbook-xsl-ns (1.79.2-r13)
+2026-12-18T21:27:18.4036622Z #13 3.691   Executing docbook-xsl-ns-1.79.2-r13.post-install
+2026-12-18T21:27:18.5814077Z #13 3.718 ( 62/117) Installing docbook-xsl-nons (1.79.2-r13)
+2026-12-18T21:27:18.6022675Z #13 3.890   Executing docbook-xsl-nons-1.79.2-r13.post-install
+2026-12-18T21:27:18.7640973Z #13 3.921 ( 63/117) Installing docbook-xsl (1.79.2-r13)
+2026-12-18T21:27:18.7641459Z #13 3.926 ( 64/117) Installing xz (5.8.5-r0)
+2026-12-18T21:27:18.7641647Z #13 3.934 ( 65/117) Installing gettext-asprintf (1.0-r0)
+2026-12-18T21:27:18.7641799Z #13 3.940 ( 66/117) Installing libunistring (1.4.2-r0)
+2026-12-18T21:27:18.7641950Z #13 3.962 ( 67/117) Installing gettext-libs (1.0-r0)
+2026-12-18T21:27:18.7642117Z #13 3.976 ( 68/117) Installing gettext-envsubst (1.0-r0)
+2026-12-18T21:27:18.7642269Z #13 3.981 ( 69/117) Installing gettext (1.0-r0)
+2026-12-18T21:27:18.7642422Z #13 4.052 ( 70/117) Installing gettext-dev (1.0-r0)
+2026-12-18T21:27:18.9782115Z #13 4.072 ( 71/117) Installing mpdecimal (4.0.1-r0)
+2026-12-18T21:27:18.9782638Z #13 4.078 ( 72/117) Installing libpanelw (6.6_p20261114-r0)
+2026-12-18T21:27:18.9782878Z #13 4.083 ( 73/117) Installing readline (8.3.3-r1)
+2026-12-18T21:27:18.9783171Z #13 4.090 ( 74/117) Installing sqlite-libs (3.54.1-r1)
+2026-12-18T21:27:18.9783352Z #13 4.113 ( 75/117) Installing python3 (3.14.11-r0)
+2026-12-18T21:27:19.0621234Z #13 4.349 ( 76/117) Installing python3-pycache-pyc0 (3.14.11-r0)
+2026-12-18T21:27:19.2192080Z #13 4.507 ( 77/117) Installing pyc (3.14.11-r0)
+2026-12-18T21:27:19.2192461Z #13 4.507 ( 78/117) Installing python3-pyc (3.14.11-r0)
+2026-12-18T21:27:19.2192629Z #13 4.507 ( 79/117) Installing py3-parsing (3.3.3-r0)
+2026-12-18T21:27:19.4091160Z #13 4.517 ( 80/117) Installing py3-parsing-pyc (3.3.3-r0)
+2026-12-18T21:27:19.4091542Z #13 4.529 ( 81/117) Installing py3-packaging (26.3-r0)
+2026-12-18T21:27:19.4091656Z #13 4.540 ( 82/117) Installing py3-packaging-pyc (26.3-r0)
+2026-12-18T21:27:19.4091764Z #13 4.552 ( 83/117) Installing linux-headers (7.2.1-r0)
+2026-12-18T21:27:19.4091874Z #13 4.696 ( 84/117) Installing libffi-dev (3.8.3-r0)
+2026-12-18T21:27:19.5130061Z #13 4.705 ( 85/117) Installing bsd-compat-headers (0.7.2-r6)
+2026-12-18T21:27:19.5130647Z #13 4.710 ( 86/117) Installing libformw (6.6_p20261114-r0)
+2026-12-18T21:27:19.5130839Z #13 4.716 ( 87/117) Installing libmenuw (6.6_p20261114-r0)
+2026-12-18T21:27:19.5131025Z #13 4.721 ( 88/117) Installing libncurses++ (6.6_p20261114-r0)
+2026-12-18T21:27:19.5140996Z #13 4.726 ( 89/117) Installing ncurses-dev (6.6_p20261114-r0)
+2026-12-18T21:27:19.5141299Z #13 4.737 ( 90/117) Installing libedit (20260512.3.1-r0)
+2026-12-18T21:27:19.5141566Z #13 4.743 ( 91/117) Installing libedit-dev (20260512.3.1-r0)
+2026-12-18T21:27:19.5141815Z #13 4.748 ( 92/117) Installing libpcre2-16 (10.49-r0)
+2026-12-18T21:27:19.5146394Z #13 4.760 ( 93/117) Installing libpcre2-32 (10.49-r0)
+2026-12-18T21:27:19.5147057Z #13 4.771 ( 94/117) Installing pcre2-dev (10.49-r0)
+2026-12-18T21:27:19.5147292Z #13 4.777 ( 95/117) Installing libuuid (2.42.4-r3)
+2026-12-18T21:27:19.5147704Z #13 4.781 ( 96/117) Installing libfdisk (2.42.4-r3)
+2026-12-18T21:27:19.5148073Z #13 4.789 ( 97/117) Installing skalibs-libs (2.16.0.0-r0)
+2026-12-18T21:27:19.5148274Z #13 4.795 ( 98/117) Installing utmps-libs (0.1.3.4-r1)
+2026-12-18T21:27:19.5148551Z #13 4.799 ( 99/117) Installing linux-pam (1.7.3-r0)
+2026-12-18T21:27:19.6903652Z #13 4.823 (100/117) Installing liblastlog2 (2.42.4-r3)
+2026-12-18T21:27:19.6904711Z #13 4.829 (101/117) Installing libsmartcols (2.42.4-r3)
+2026-12-18T21:27:19.6905100Z #13 4.836 (102/117) Installing sqlite (3.54.1-r1)
+2026-12-18T21:27:19.6905218Z #13 4.864 (103/117) Installing sqlite-dev (3.54.1-r1)
+2026-12-18T21:27:19.6905320Z #13 4.876 (104/117) Installing util-linux-dev (2.42.4-r3)
+2026-12-18T21:27:19.6905436Z #13 4.883 (105/117) Installing glib-dev (2.90.2-r0)
+2026-12-18T21:27:19.6905533Z #13 4.978 (106/117) Installing pixman-dev (0.46.4-r0)
+2026-12-18T21:27:19.7956475Z #13 4.983 (107/117) Installing xorgproto (2026.1-r0)
+2026-12-18T21:27:19.7956938Z #13 5.015 (108/117) Installing libxau-dev (1.0.12-r0)
+2026-12-18T21:27:19.7957115Z #13 5.020 (109/117) Installing xcb-proto (1.17.0-r1)
+2026-12-18T21:27:19.7957264Z #13 5.033 (110/117) Installing xcb-proto-pyc (1.17.0-r1)
+2026-12-18T21:27:19.7957411Z #13 5.042 (111/117) Installing libxdmcp-dev (1.1.5-r1)
+2026-12-18T21:27:19.7957657Z #13 5.048 (112/117) Installing libxcb-dev (1.17.0-r2)
+2026-12-18T21:27:19.7957799Z #13 5.067 (113/117) Installing xtrans (1.6.0-r0)
+2026-12-18T21:27:19.7957949Z #13 5.075 (114/117) Installing libx11-dev (1.8.14-r0)
+2026-12-18T21:27:19.7958161Z #13 5.083 (115/117) Installing libxext-dev (1.3.7-r0)
+2026-12-18T21:27:19.9943725Z #13 5.090 (116/117) Installing libxrender-dev (0.9.13-r0)
+2026-12-18T21:27:19.9944101Z #13 5.096 (117/117) Installing cairo-dev (1.18.4-r1)
+2026-12-18T21:27:19.9944241Z #13 5.106 Executing busybox-1.38.0-r9.trigger
+2026-12-18T21:27:19.9944341Z #13 5.112 Executing glib-2.90.2-r0.trigger
+2026-12-18T21:27:19.9944484Z #13 5.119 * No schema files found: doing nothing.
+2026-12-18T21:27:19.9944574Z #13 5.128 OK: 413.5 MiB in 141 packages
+2026-12-18T21:27:21.1742445Z #13 6.460 * creating /root/.mix/archives/hex-2.8.0
+2026-12-18T21:27:22.1759910Z #13 7.462 * creating /root/.mix/elixir/1-20-otp-29/rebar3
+2026-12-18T21:27:22.5645576Z #13 DONE 7.9s
+2026-12-18T21:27:22.6736519Z 
+2026-12-18T21:27:22.6737015Z #14 [build  4/15] COPY mix.exs mix.lock ./
+2026-12-18T21:27:22.6737187Z #14 DONE 0.1s
+2026-12-18T21:27:22.6737327Z 
+2026-12-18T21:27:22.6737460Z #15 [build  5/15] COPY config config
+2026-12-18T21:27:22.6737728Z #15 DONE 0.0s
+2026-12-18T21:27:22.8994821Z 
+2026-12-18T21:27:22.8995465Z #16 [build  6/15] COPY apps/kolibri_browser/mix.exs apps/kolibri_browser/mix.exs
+2026-12-18T21:27:22.8995636Z #16 DONE 0.0s
+2026-12-18T21:27:22.8995785Z 
+2026-12-18T21:27:22.8995965Z #17 [build  7/15] COPY apps/kolibri_sandbox/mix.exs apps/kolibri_sandbox/mix.exs
+2026-12-18T21:27:22.8996114Z #17 DONE 0.0s
+2026-12-18T21:27:22.8996314Z 
+2026-12-18T21:27:22.8996442Z #18 [build  8/15] COPY apps/kolibri/mix.exs apps/kolibri/mix.exs
+2026-12-18T21:27:22.8996712Z #18 DONE 0.0s
+2026-12-18T21:27:22.8996839Z 
+2026-12-18T21:27:22.8996963Z #19 [build  9/15] COPY apps/kolibri_telegram/mix.exs apps/kolibri_telegram/mix.exs
+2026-12-18T21:27:22.8997111Z #19 DONE 0.0s
+2026-12-18T21:27:22.8997252Z 
+2026-12-18T21:27:22.8997395Z #20 [build 10/15] RUN --mount=type=cache,target=/root/.hex,sharing=locked     mix deps.get --only prod && mix deps.compile
+2026-12-18T21:27:24.2110074Z #20 1.468 Resolving Hex dependencies...
+2026-12-18T21:27:24.4168927Z #20 1.515 Resolution completed in 0.044s
+2026-12-18T21:27:24.4169296Z #20 1.518 Unchanged:
+2026-12-18T21:27:24.4169404Z #20 1.518   cairo_ex 0.1.0 RETIRED!
+2026-12-18T21:27:24.4169623Z #20 1.518     (deprecated) No longer maintained
+2026-12-18T21:27:24.4169719Z #20 1.519   decimal 3.2.0 VULNERABLE!
+2026-12-18T21:27:24.4169809Z #20 1.520     EEF-CVE-2026-137152 (MEDIUM)
+2026-12-18T21:27:24.4169901Z #20 1.520     aka: CVE-2026-137152, GHSA-qmqp-j3wm-3563
+2026-12-18T21:27:24.4169994Z #20 1.520     SystemLimitError and CPU exhaustion in decimal Decimal.parse/1 on a long run of fraction zeros enables DoS
+2026-12-18T21:27:24.4170107Z #20 1.520     https://osv.dev/vulnerability/EEF-CVE-2026-137152
+2026-12-18T21:27:24.4170193Z #20 1.520   hpax 1.1.0 VULNERABLE!
+2026-12-18T21:27:24.4170320Z #20 1.520     EEF-CVE-2026-129527 (MEDIUM)
+2026-12-18T21:27:24.4170424Z #20 1.520     aka: GHSA-7989-xcgc-c464, CVE-2026-129527
+2026-12-18T21:27:24.4170557Z #20 1.520     `:never_store` headers already in the HPACK table are encoded as indexed fields, leaking their values through block size
+2026-12-18T21:27:24.4170669Z #20 1.520     https://osv.dev/vulnerability/EEF-CVE-2026-129527
+2026-12-18T21:27:24.4170763Z #20 1.520 
+2026-12-18T21:27:24.4170853Z #20 1.520     EEF-CVE-2026-139970 (MEDIUM)
+2026-12-18T21:27:24.4170936Z #20 1.520     aka: GHSA-q77q-96f5-6mh9, CVE-2026-139970
+2026-12-18T21:27:24.4171079Z #20 1.520     Peer-chosen HPACK encoder table size makes header encoding cost grow with every message
+2026-12-18T21:27:24.4171169Z #20 1.520     https://osv.dev/vulnerability/EEF-CVE-2026-139970
+2026-12-18T21:27:24.4171261Z #20 1.520 
+2026-12-18T21:27:24.4171482Z #20 1.520     EEF-CVE-2026-144493 (MEDIUM)
+2026-12-18T21:27:24.4171568Z #20 1.520     aka: GHSA-w8f2-6855-r9xf, CVE-2026-144493
+2026-12-18T21:27:24.4171690Z #20 1.520     HPACK dynamic table entries keep whole socket reads alive, exhausting memory
+2026-12-18T21:27:24.4171796Z #20 1.520     https://osv.dev/vulnerability/EEF-CVE-2026-144493
+2026-12-18T21:27:24.4172004Z #20 1.520   postgrex 0.23.0 RETIRED! VULNERABLE!
+2026-12-18T21:27:24.4172107Z #20 1.520     (security) Security issue when using SCRAM authentication
+2026-12-18T21:27:24.4172307Z #20 1.520 
+2026-12-18T21:27:24.4172392Z #20 1.520     EEF-CVE-2026-151446 (HIGH)
+2026-12-18T21:27:24.4172476Z #20 1.520     aka: CVE-2026-151446
+2026-12-18T21:27:24.4172599Z #20 1.520     Postgrex accepts AuthenticationOk without the SCRAM server signature when channel binding is required
+2026-12-18T21:27:24.4172689Z #20 1.520     https://osv.dev/vulnerability/EEF-CVE-2026-151446
+2026-12-18T21:27:24.4172785Z #20 1.520 
+2026-12-18T21:27:24.4172863Z #20 1.520     EEF-CVE-2026-139965 (LOW)
+2026-12-18T21:27:24.4172952Z #20 1.520     aka: CVE-2026-139965
+2026-12-18T21:27:24.4173034Z #20 1.520     CPU exhaustion via a large decimal exponent in Postgrex numeric encoding
+2026-12-18T21:27:24.4173125Z #20 1.520     https://osv.dev/vulnerability/EEF-CVE-2026-139965
+2026-12-18T21:27:24.4173216Z #20 1.520   yaml_elixir 2.12.2 VULNERABLE!
+2026-12-18T21:27:24.4173316Z #20 1.520     EEF-CVE-2026-140436 (MEDIUM)
+2026-12-18T21:27:24.4173419Z #20 1.520     aka: CVE-2026-140436, GHSA-598v-rvxm-fcp8
+2026-12-18T21:27:24.4173519Z #20 1.520     yaml_elixir: exponential alias expansion in YamlElixir.Mapper allows memory exhaustion
+2026-12-18T21:27:24.4173640Z #20 1.520     https://osv.dev/vulnerability/EEF-CVE-2026-140436
+2026-12-18T21:27:24.4173734Z #20 1.524 * Getting bandit (Hex package)
+2026-12-18T21:27:24.4789234Z #20 1.729 * Getting cairo_ex (Hex package)
+2026-12-18T21:27:24.6716828Z #20 1.928 * Getting plug (Hex package)
+2026-12-18T21:27:24.8471101Z #20 1.931 * Getting mime (Hex package)
+2026-12-18T21:27:24.8471554Z #20 1.932 * Getting plug_crypto (Hex package)
+2026-12-18T21:27:24.8471667Z #20 1.933 * Getting telemetry (Hex package)
+2026-12-18T21:27:24.8471763Z #20 1.937 * Getting elixir_make (Hex package)
+2026-12-18T21:27:24.8471866Z #20 1.938 * Getting hpax (Hex package)
+2026-12-18T21:27:24.8471955Z #20 1.939 * Getting thousand_island (Hex package)
+2026-12-18T21:27:24.8472060Z #20 1.940 * Getting websock (Hex package)
+2026-12-18T21:27:24.8472149Z #20 1.941 * Getting ecto_sql (Hex package)
+2026-12-18T21:27:24.8472235Z #20 1.943 * Getting postgrex (Hex package)
+2026-12-18T21:27:24.8472340Z #20 1.945 * Getting yaml_elixir (Hex package)
+2026-12-18T21:27:24.8472423Z #20 1.946 * Getting yamerl (Hex package)
+2026-12-18T21:27:24.8472521Z #20 1.950 * Getting db_connection (Hex package)
+2026-12-18T21:27:24.8472604Z #20 1.951 * Getting decimal (Hex package)
+2026-12-18T21:27:24.8472685Z #20 1.952 * Getting ecto (Hex package)
+2026-12-18T21:27:24.8472764Z #20 1.954 Found retired packages, see above for details
+2026-12-18T21:27:24.8472864Z #20 1.954 Found packages with security advisories, see above for details
+2026-12-18T21:27:25.8498542Z #20 3.107 ==> mime
+2026-12-18T21:27:26.0030648Z #20 3.109 Compiling 1 file (.ex)
+2026-12-18T21:27:26.0031586Z #20 3.259 Generated mime app
+2026-12-18T21:27:26.1650811Z #20 3.283 ==> kolibri_sandbox
+2026-12-18T21:27:26.1651177Z #20 3.283 Generated kolibri_sandbox app
+2026-12-18T21:27:26.1651354Z #20 3.297 ==> plug_crypto
+2026-12-18T21:27:26.1651464Z #20 3.297 Compiling 5 files (.ex)
+2026-12-18T21:27:26.1651559Z #20 3.421 Generated plug_crypto app
+2026-12-18T21:27:26.3308758Z #20 3.437 ==> hpax
+2026-12-18T21:27:26.3309270Z #20 3.438 Compiling 4 files (.ex)
+2026-12-18T21:27:26.8287924Z #20 4.086 Generated hpax app
+2026-12-18T21:27:27.4698977Z #20 4.727 ===> Analyzing applications...
+2026-12-18T21:27:27.6793615Z #20 4.936 ===> Compiling yamerl
+2026-12-18T21:27:27.9047904Z #20 5.147 /app/deps/yamerl/src/yamerl_node_binary.erl:65:9: Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+2026-12-18T21:27:27.9050389Z #20 5.147 Compile directive 'nowarn_deprecated_catch' can be used to suppress
+2026-12-18T21:27:27.9050573Z #20 5.147 warnings in selected modules.
+2026-12-18T21:27:27.9050677Z #20 5.147 %   65|    case catch base64:decode(Text) of
+2026-12-18T21:27:27.9050778Z #20 5.147 %     |         ^
+2026-12-18T21:27:27.9050889Z #20 5.147 
+2026-12-18T21:27:27.9051003Z #20 5.147 /app/deps/yamerl/src/yamerl_node_binary.erl:72:9: Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+2026-12-18T21:27:27.9051118Z #20 5.147 Compile directive 'nowarn_deprecated_catch' can be used to suppress
+2026-12-18T21:27:27.9051211Z #20 5.147 warnings in selected modules.
+2026-12-18T21:27:27.9051382Z #20 5.147 %   72|    case catch base64:decode(Text) of
+2026-12-18T21:27:27.9051497Z #20 5.147 %     |         ^
+2026-12-18T21:27:27.9051603Z #20 5.147 
+2026-12-18T21:27:28.0506882Z #20 5.157     ┌─ src/yamerl_node_binary.erl:
+2026-12-18T21:27:28.0507409Z #20 5.157     │
+2026-12-18T21:27:28.0507690Z #20 5.157  65 │     case catch base64:decode(Text) of
+2026-12-18T21:27:28.0507804Z #20 5.157     │          ╰── Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+2026-12-18T21:27:28.0507941Z #20 5.157 Compile directive 'nowarn_deprecated_catch' can be used to suppress
+2026-12-18T21:27:28.0508045Z #20 5.157 warnings in selected modules.
+2026-12-18T21:27:28.0508135Z #20 5.157 
+2026-12-18T21:27:28.0508231Z #20 5.157     ┌─ src/yamerl_node_binary.erl:
+2026-12-18T21:27:28.0508319Z #20 5.157     │
+2026-12-18T21:27:28.0508409Z #20 5.157  72 │     case catch base64:decode(Text) of
+2026-12-18T21:27:28.0508500Z #20 5.157     │          ╰── Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+2026-12-18T21:27:28.0508611Z #20 5.157 Compile directive 'nowarn_deprecated_catch' can be used to suppress
+2026-12-18T21:27:28.0508698Z #20 5.157 warnings in selected modules.
+2026-12-18T21:27:28.0508784Z #20 5.157 
+2026-12-18T21:27:28.0508901Z #20 5.157 
+2026-12-18T21:27:28.4533172Z #20 5.709 /app/deps/yamerl/src/yamerl_constr.erl:801:5: Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+2026-12-18T21:27:28.4533571Z #20 5.709 Compile directive 'nowarn_deprecated_catch' can be used to suppress
+2026-12-18T21:27:28.4533689Z #20 5.709 warnings in selected modules.
+2026-12-18T21:27:28.4533810Z #20 5.709 %  801|     catch Mod:module_info(),
+2026-12-18T21:27:28.4533953Z #20 5.709 %     |     ^
+2026-12-18T21:27:28.4534042Z #20 5.709 
+2026-12-18T21:27:28.6034639Z #20 5.710      ┌─ src/yamerl_constr.erl:
+2026-12-18T21:27:28.6035224Z #20 5.710      │
+2026-12-18T21:27:28.6035336Z #20 5.710  801 │      catch Mod:module_info(),
+2026-12-18T21:27:28.6035440Z #20 5.710      │      ╰── Warning: 'catch ...' is deprecated; please use 'try ... catch ... end' instead.
+2026-12-18T21:27:28.6035549Z #20 5.710 Compile directive 'nowarn_deprecated_catch' can be used to suppress
+2026-12-18T21:27:28.6035644Z #20 5.710 warnings in selected modules.
+2026-12-18T21:27:28.6035740Z #20 5.710 
+2026-12-18T21:27:28.6035884Z #20 5.710 
+2026-12-18T21:27:29.8665512Z #20 7.123 ==> elixir_make
+2026-12-18T21:27:29.8665877Z #20 7.123 Compiling 8 files (.ex)
+2026-12-18T21:27:30.0918750Z #20 7.349 Generated elixir_make app
+2026-12-18T21:27:30.2653018Z #20 7.357 ==> kolibri_browser
+2026-12-18T21:27:30.2653396Z #20 7.357 Generated kolibri_browser app
+2026-12-18T21:27:30.2653513Z #20 7.372 ==> decimal
+2026-12-18T21:27:30.2653612Z #20 7.372 Compiling 4 files (.ex)
+2026-12-18T21:27:31.4348268Z #20 8.692 Generated decimal app
+2026-12-18T21:27:31.6138288Z #20 8.720 ==> yaml_elixir
+2026-12-18T21:27:31.6138861Z #20 8.720 Compiling 6 files (.ex)
+2026-12-18T21:27:31.6429402Z #20 8.900 Generated yaml_elixir app
+2026-12-18T21:27:31.7499300Z #20 8.929 ==> cairo_ex
+2026-12-18T21:27:31.7499873Z #20 8.934 mkdir -p /app/_build/prod/lib/cairo_ex/priv
+2026-12-18T21:27:31.7500081Z #20 8.935 mkdir -p /app/_build/prod/lib/cairo_ex/obj
+2026-12-18T21:27:31.7500333Z #20 8.936 mkdir -p /app/_build/prod/lib/cairo_ex/obj/api
+2026-12-18T21:27:31.7500532Z #20 8.940 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/main.o src/main.c
+2026-12-18T21:27:31.7500732Z #20 9.007 In file included from src/router.h:4,
+2026-12-18T21:27:31.7500894Z #20 9.007                  from src/main.c:2:
+2026-12-18T21:27:31.7501102Z #20 9.007 src/eio.h:14:13: warning: conflicting types for 'eio_x_encode_handle' due to enum/integer mismatch; have 'cx_status_t(ei_x_buff *, cx_res_handle_t)' {aka 'enum _cx_status_t(struct ei_x_buff_TAG *, long unsigned int)'} [-Wenum-int-mismatch]
+2026-12-18T21:27:31.7501372Z #20 9.007    14 | cx_status_t eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:31.7501520Z #20 9.007       |             ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:31.7501692Z #20 9.007 src/eio.h:12:5: note: previous declaration of 'eio_x_encode_handle' with type 'int(ei_x_buff *, cx_res_handle_t)' {aka 'int(struct ei_x_buff_TAG *, long unsigned int)'}
+2026-12-18T21:27:31.7501922Z #20 9.007    12 | int eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:31.7502166Z #20 9.007       |     ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:31.9298205Z #20 9.062 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/erlcmd.o src/erlcmd.c
+2026-12-18T21:27:31.9298601Z #20 9.187 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/transport.o src/transport.c
+2026-12-18T21:27:32.0689598Z #20 9.256 In file included from src/transport.h:5,
+2026-12-18T21:27:32.0690581Z #20 9.256                  from src/transport.c:1:
+2026-12-18T21:27:32.0691077Z #20 9.256 src/eio.h:14:13: warning: conflicting types for 'eio_x_encode_handle' due to enum/integer mismatch; have 'cx_status_t(ei_x_buff *, cx_res_handle_t)' {aka 'enum _cx_status_t(struct ei_x_buff_TAG *, long unsigned int)'} [-Wenum-int-mismatch]
+2026-12-18T21:27:32.0691637Z #20 9.256    14 | cx_status_t eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.0691866Z #20 9.256       |             ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.0692343Z #20 9.256 src/eio.h:12:5: note: previous declaration of 'eio_x_encode_handle' with type 'int(ei_x_buff *, cx_res_handle_t)' {aka 'int(struct ei_x_buff_TAG *, long unsigned int)'}
+2026-12-18T21:27:32.0692648Z #20 9.256    12 | int eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.0693421Z #20 9.256       |     ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.0693649Z #20 9.324 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/eio.o src/eio.c
+2026-12-18T21:27:32.2507694Z #20 9.367 In file included from src/eio.c:1:
+2026-12-18T21:27:32.2508111Z #20 9.367 src/eio.h:14:13: warning: conflicting types for 'eio_x_encode_handle' due to enum/integer mismatch; have 'cx_status_t(ei_x_buff *, cx_res_handle_t)' {aka 'enum _cx_status_t(struct ei_x_buff_TAG *, long unsigned int)'} [-Wenum-int-mismatch]
+2026-12-18T21:27:32.2508310Z #20 9.367    14 | cx_status_t eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.2508434Z #20 9.367       |             ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.2508545Z #20 9.367 src/eio.h:12:5: note: previous declaration of 'eio_x_encode_handle' with type 'int(ei_x_buff *, cx_res_handle_t)' {aka 'int(struct ei_x_buff_TAG *, long unsigned int)'}
+2026-12-18T21:27:32.2508656Z #20 9.367    12 | int eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.2508760Z #20 9.367       |     ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.2508856Z #20 9.508 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/router.o src/router.c
+2026-12-18T21:27:32.4383304Z #20 9.546 In file included from src/router.h:4,
+2026-12-18T21:27:32.4383694Z #20 9.546                  from src/router.c:1:
+2026-12-18T21:27:32.4383811Z #20 9.546 src/eio.h:14:13: warning: conflicting types for 'eio_x_encode_handle' due to enum/integer mismatch; have 'cx_status_t(ei_x_buff *, cx_res_handle_t)' {aka 'enum _cx_status_t(struct ei_x_buff_TAG *, long unsigned int)'} [-Wenum-int-mismatch]
+2026-12-18T21:27:32.4384069Z #20 9.546    14 | cx_status_t eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.4384188Z #20 9.546       |             ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.4384293Z #20 9.546 src/eio.h:12:5: note: previous declaration of 'eio_x_encode_handle' with type 'int(ei_x_buff *, cx_res_handle_t)' {aka 'int(struct ei_x_buff_TAG *, long unsigned int)'}
+2026-12-18T21:27:32.4384405Z #20 9.546    12 | int eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.4384495Z #20 9.546       |     ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.4384645Z #20 9.552 src/router.c:65:13: warning: conflicting types for 'router_handle' due to enum/integer mismatch; have 'cx_status_t(const char *, size_t,  cx_result_t *)' {aka 'enum _cx_status_t(const char *, long unsigned int,  struct ei_x_buff_TAG *)'} [-Wenum-int-mismatch]
+2026-12-18T21:27:32.4384776Z #20 9.552    65 | cx_status_t router_handle(const char *buf, size_t _len, cx_result_t *result) {
+2026-12-18T21:27:32.4385058Z #20 9.552       |             ^~~~~~~~~~~~~
+2026-12-18T21:27:32.4385175Z #20 9.552 src/router.h:8:5: note: previous declaration of 'router_handle' with type 'int(const char *, size_t,  cx_result_t *)' {aka 'int(const char *, long unsigned int,  struct ei_x_buff_TAG *)'}
+2026-12-18T21:27:32.4385307Z #20 9.552     8 | int router_handle(const char *buffer, size_t _len, cx_result_t *result);
+2026-12-18T21:27:32.4385403Z #20 9.552       |     ^~~~~~~~~~~~~
+2026-12-18T21:27:32.4385589Z #20 9.588 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/strres.o src/strres.c
+2026-12-18T21:27:32.4385707Z #20 9.695 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/resmgr.o src/resmgr.c
+2026-12-18T21:27:32.5675728Z #20 9.779 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/api/surface.o src/api/surface.c
+2026-12-18T21:27:32.5676223Z #20 9.825 In file included from src/api/api.h:5,
+2026-12-18T21:27:32.5676432Z #20 9.825                  from src/api/surface.h:4,
+2026-12-18T21:27:32.5676654Z #20 9.825                  from src/api/surface.c:1:
+2026-12-18T21:27:32.5676807Z #20 9.825 src/api/../eio.h:14:13: warning: conflicting types for 'eio_x_encode_handle' due to enum/integer mismatch; have 'cx_status_t(ei_x_buff *, cx_res_handle_t)' {aka 'enum _cx_status_t(struct ei_x_buff_TAG *, long unsigned int)'} [-Wenum-int-mismatch]
+2026-12-18T21:27:32.5677001Z #20 9.825    14 | cx_status_t eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.5677160Z #20 9.825       |             ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.5677304Z #20 9.825 src/api/../eio.h:12:5: note: previous declaration of 'eio_x_encode_handle' with type 'int(ei_x_buff *, cx_res_handle_t)' {aka 'int(struct ei_x_buff_TAG *, long unsigned int)'}
+2026-12-18T21:27:32.5677571Z #20 9.825    12 | int eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.5677731Z #20 9.825       |     ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.6757397Z #20 9.890 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/api/path.o src/api/path.c
+2026-12-18T21:27:32.6758320Z #20 9.932 In file included from src/api/api.h:5,
+2026-12-18T21:27:32.6758541Z #20 9.932                  from src/api/path.h:4,
+2026-12-18T21:27:32.6758732Z #20 9.932                  from src/api/path.c:1:
+2026-12-18T21:27:32.6758943Z #20 9.932 src/api/../eio.h:14:13: warning: conflicting types for 'eio_x_encode_handle' due to enum/integer mismatch; have 'cx_status_t(ei_x_buff *, cx_res_handle_t)' {aka 'enum _cx_status_t(struct ei_x_buff_TAG *, long unsigned int)'} [-Wenum-int-mismatch]
+2026-12-18T21:27:32.6759593Z #20 9.932    14 | cx_status_t eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.6759831Z #20 9.932       |             ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.6760048Z #20 9.932 src/api/../eio.h:12:5: note: previous declaration of 'eio_x_encode_handle' with type 'int(ei_x_buff *, cx_res_handle_t)' {aka 'int(struct ei_x_buff_TAG *, long unsigned int)'}
+2026-12-18T21:27:32.6760289Z #20 9.932    12 | int eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.6760479Z #20 9.932       |     ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.8960020Z #20 9.992 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/api/transformations.o src/api/transformations.c
+2026-12-18T21:27:32.8960419Z #20 10.03 In file included from src/api/api.h:5,
+2026-12-18T21:27:32.8960573Z #20 10.03                  from src/api/transformations.h:4,
+2026-12-18T21:27:32.8960669Z #20 10.03                  from src/api/transformations.c:1:
+2026-12-18T21:27:32.8960768Z #20 10.03 src/api/../eio.h:14:13: warning: conflicting types for 'eio_x_encode_handle' due to enum/integer mismatch; have 'cx_status_t(ei_x_buff *, cx_res_handle_t)' {aka 'enum _cx_status_t(struct ei_x_buff_TAG *, long unsigned int)'} [-Wenum-int-mismatch]
+2026-12-18T21:27:32.8960886Z #20 10.03    14 | cx_status_t eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.8960993Z #20 10.03       |             ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.8961107Z #20 10.03 src/api/../eio.h:12:5: note: previous declaration of 'eio_x_encode_handle' with type 'int(ei_x_buff *, cx_res_handle_t)' {aka 'int(struct ei_x_buff_TAG *, long unsigned int)'}
+2026-12-18T21:27:32.8961217Z #20 10.03    12 | int eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:32.8961312Z #20 10.03       |     ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:32.8961401Z #20 10.15 cc -c -I/usr/local/lib/erlang/usr/include -O2 -Wall -Wextra -Wno-unused-parameter -DDEBUG -I/usr/include/cairo -I/usr/include/freetype2 -I/usr/include/libpng16 -I/usr/include/pixman-1 -o /app/_build/prod/lib/cairo_ex/obj/api/context.o src/api/context.c
+2026-12-18T21:27:33.0711245Z #20 10.20 In file included from src/api/api.h:5,
+2026-12-18T21:27:33.0711761Z #20 10.20                  from src/api/context.h:4,
+2026-12-18T21:27:33.0712104Z #20 10.20                  from src/api/context.c:1:
+2026-12-18T21:27:33.0712376Z #20 10.20 src/api/../eio.h:14:13: warning: conflicting types for 'eio_x_encode_handle' due to enum/integer mismatch; have 'cx_status_t(ei_x_buff *, cx_res_handle_t)' {aka 'enum _cx_status_t(struct ei_x_buff_TAG *, long unsigned int)'} [-Wenum-int-mismatch]
+2026-12-18T21:27:33.0712674Z #20 10.20    14 | cx_status_t eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:33.0712893Z #20 10.20       |             ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:33.0713117Z #20 10.20 src/api/../eio.h:12:5: note: previous declaration of 'eio_x_encode_handle' with type 'int(ei_x_buff *, cx_res_handle_t)' {aka 'int(struct ei_x_buff_TAG *, long unsigned int)'}
+2026-12-18T21:27:33.0713414Z #20 10.20    12 | int eio_x_encode_handle(ei_x_buff *buf, cx_res_handle_t handle);
+2026-12-18T21:27:33.0713963Z #20 10.20       |     ^~~~~~~~~~~~~~~~~~~
+2026-12-18T21:27:33.0714426Z #20 10.33 cc -o /app/_build/prod/lib/cairo_ex/priv/cairo_ex /app/_build/prod/lib/cairo_ex/obj/main.o /app/_build/prod/lib/cairo_ex/obj/erlcmd.o /app/_build/prod/lib/cairo_ex/obj/transport.o /app/_build/prod/lib/cairo_ex/obj/eio.o /app/_build/prod/lib/cairo_ex/obj/router.o /app/_build/prod/lib/cairo_ex/obj/strres.o /app/_build/prod/lib/cairo_ex/obj/resmgr.o /app/_build/prod/lib/cairo_ex/obj/api/surface.o /app/_build/prod/lib/cairo_ex/obj/api/path.o /app/_build/prod/lib/cairo_ex/obj/api/transformations.o /app/_build/prod/lib/cairo_ex/obj/api/context.o -L/usr/local/lib/erlang/usr/lib -lei -lm -lpthread -lcairo
+2026-12-18T21:27:33.2910535Z #20 10.40 Compiling 7 files (.ex)
+2026-12-18T21:27:33.3597181Z #20 10.62 Generated cairo_ex app
+2026-12-18T21:27:33.9981564Z #20 11.25 ===> Analyzing applications...
+2026-12-18T21:27:34.1729813Z #20 11.29 ===> Compiling telemetry
+2026-12-18T21:27:34.1730306Z #20 11.43 ==> thousand_island
+2026-12-18T21:27:34.3236020Z #20 11.43 Compiling 18 files (.ex)
+2026-12-18T21:27:34.6387257Z #20 11.90 Generated thousand_island app
+2026-12-18T21:27:34.8217785Z #20 11.93 ==> db_connection
+2026-12-18T21:27:34.8218280Z #20 11.93 Compiling 18 files (.ex)
+2026-12-18T21:27:35.6636371Z #20 12.92 Generated db_connection app
+2026-12-18T21:27:35.8427798Z #20 12.95 ==> ecto
+2026-12-18T21:27:35.8428318Z #20 12.95 Compiling 56 files (.ex)
+2026-12-18T21:27:41.1789114Z #20 18.44 Generated ecto app
+2026-12-18T21:27:41.3593898Z #20 18.47 ==> plug
+2026-12-18T21:27:41.3594736Z #20 18.47 Compiling 1 file (.erl)
+2026-12-18T21:27:41.3761248Z #20 18.63 Compiling 42 files (.ex)
+2026-12-18T21:27:44.2176207Z #20 21.47 Generated plug app
+2026-12-18T21:27:44.3890743Z #20 21.49 ==> postgrex
+2026-12-18T21:27:44.3891178Z #20 21.49 Compiling 70 files (.ex)
+2026-12-18T21:27:51.5253062Z #20 28.78 Generated postgrex app
+2026-12-18T21:27:51.7184226Z #20 28.83 ==> ecto_sql
+2026-12-18T21:27:51.7185116Z #20 28.83 Compiling 25 files (.ex)
+2026-12-18T21:27:53.3061095Z #20 30.56 Generated ecto_sql app
+2026-12-18T21:27:53.5479040Z #20 30.60 ==> websock
+2026-12-18T21:27:53.5479579Z #20 30.60 Compiling 1 file (.ex)
+2026-12-18T21:27:53.5479910Z #20 30.62 Generated websock app
+2026-12-18T21:27:53.5480062Z #20 30.65 ==> bandit
+2026-12-18T21:27:53.5480152Z #20 30.65 Compiling 54 files (.ex)
+2026-12-18T21:27:56.0804271Z #20 33.34 Generated bandit app
+2026-12-18T21:27:56.2365938Z #20 33.35 ==> kolibri
+2026-12-18T21:27:56.2367233Z #20 33.35 Generated kolibri app
+2026-12-18T21:27:56.2367694Z #20 33.36 ==> kolibri_telegram
+2026-12-18T21:27:56.2367862Z #20 33.36 Generated kolibri_telegram app
+2026-12-18T21:27:56.2367974Z #20 DONE 33.5s
+2026-12-18T21:27:56.3388336Z 
+2026-12-18T21:27:56.3388921Z #21 [build 11/15] COPY apps/kolibri apps/kolibri
+2026-12-18T21:27:56.3389136Z #21 DONE 0.1s
+2026-12-18T21:27:56.5697071Z 
+2026-12-18T21:27:56.5697729Z #22 [build 12/15] COPY apps/kolibri_browser apps/kolibri_browser
+2026-12-18T21:27:56.5697859Z #22 DONE 0.0s
+2026-12-18T21:27:56.5698266Z 
+2026-12-18T21:27:56.5698353Z #23 [build 13/15] COPY apps/kolibri_sandbox apps/kolibri_sandbox
+2026-12-18T21:27:56.5698487Z #23 DONE 0.0s
+2026-12-18T21:27:56.5698571Z 
+2026-12-18T21:27:56.5698688Z #24 [build 14/15] COPY apps/kolibri_telegram apps/kolibri_telegram
+2026-12-18T21:27:56.5698805Z #24 DONE 0.0s
+2026-12-18T21:27:56.5699037Z 
+2026-12-18T21:27:56.5699156Z #25 [build 15/15] RUN mix compile && mix release
+2026-12-18T21:27:57.4355308Z #25 1.016 ==> kolibri_sandbox
+2026-12-18T21:27:57.5543128Z #25 1.019 Compiling 1 file (.ex)
+2026-12-18T21:27:57.5543493Z #25 1.135 Generated kolibri_sandbox app
+2026-12-18T21:27:57.7100070Z #25 1.140 ==> kolibri_browser
+2026-12-18T21:27:57.7100470Z #25 1.140 Compiling 4 files (.ex)
+2026-12-18T21:27:57.7109365Z #25 1.292 Generated kolibri_browser app
+2026-12-18T21:27:57.8913856Z #25 1.318 ==> kolibri
+2026-12-18T21:27:57.8914246Z #25 1.319 Compiling 113 files (.ex)
+2026-12-18T21:28:03.0511396Z #25 6.632 Generated kolibri app
+2026-12-18T21:28:03.2414413Z #25 6.821 ==> kolibri_telegram
+2026-12-18T21:28:03.2415377Z #25 6.821 Compiling 103 files (.ex)
+2026-12-18T21:28:09.1626534Z #25 12.74 Generated kolibri_telegram app
+2026-12-18T21:28:10.6597396Z #25 14.24 * assembling kolibri-0.1.0 on MIX_ENV=prod
+2026-12-18T21:28:10.8110946Z #25 14.24 * using config/runtime.exs to configure the release at runtime
+2026-12-18T21:28:10.8703365Z #25 14.45 * skipping elixir.bat for windows (bin/elixir.bat not found in the Elixir installation)
+2026-12-18T21:28:11.0213661Z #25 14.45 * skipping iex.bat for windows (bin/iex.bat not found in the Elixir installation)
+2026-12-18T21:28:11.4047087Z #25 14.98 
+2026-12-18T21:28:11.4047811Z #25 14.98 Release created at _build/prod/rel/kolibri
+2026-12-18T21:28:11.4047940Z #25 14.98 
+2026-12-18T21:28:11.4048050Z #25 14.98     # To start your system
+2026-12-18T21:28:11.4048236Z #25 14.98     _build/prod/rel/kolibri/bin/kolibri start
+2026-12-18T21:28:11.4048349Z #25 14.98 
+2026-12-18T21:28:11.4048443Z #25 14.98 Once the release is running:
+2026-12-18T21:28:11.4048550Z #25 14.98 
+2026-12-18T21:28:11.4048638Z #25 14.98     # To connect to it remotely
+2026-12-18T21:28:11.4048742Z #25 14.98     _build/prod/rel/kolibri/bin/kolibri remote
+2026-12-18T21:28:11.4048832Z #25 14.98 
+2026-12-18T21:28:11.4048937Z #25 14.98     # To stop it gracefully (you may also send SIGINT/SIGTERM)
+2026-12-18T21:28:11.4049030Z #25 14.98     _build/prod/rel/kolibri/bin/kolibri stop
+2026-12-18T21:28:11.4049155Z #25 14.98 
+2026-12-18T21:28:11.4049239Z #25 14.98 To list all commands:
+2026-12-18T21:28:11.4049322Z #25 14.98 
+2026-12-18T21:28:11.4049452Z #25 14.98     _build/prod/rel/kolibri/bin/kolibri
+2026-12-18T21:28:11.4049541Z #25 14.98 
+2026-12-18T21:28:11.6167309Z #25 DONE 15.2s
+2026-12-18T21:28:11.9149636Z 
+2026-12-18T21:28:11.9150139Z #26 [runtime 4/4] COPY --from=build --chown=kolibri:kolibri /app/_build/prod/rel/kolibri/ /app/
+2026-12-18T21:28:12.2398269Z #26 DONE 0.3s
+2026-12-18T21:28:12.3936125Z 
+2026-12-18T21:28:12.3936506Z #27 exporting to image
+2026-12-18T21:28:12.3936622Z #27 exporting layers
+2026-12-18T21:28:19.0129550Z #27 exporting layers 6.8s done
+2026-12-18T21:28:19.1785682Z #27 exporting manifest sha256:855af8f846967766bc894a3b19e5bd1a856fe4be81c4b9525b907d5e31ab630c done
+2026-12-18T21:28:19.1786118Z #27 exporting config sha256:2cbf6539f70103715abd657376ea96b183de470ca7a3fde7a1ed847eb8843a65 done
+2026-12-18T21:28:19.1786243Z #27 pushing layers
+2026-12-18T21:28:19.2471463Z #27 ...
+2026-12-18T21:28:19.2471817Z 
+2026-12-18T21:28:19.2471950Z #28 [auth] *:: robot/kolibri:pull,push token for git.miyu.qihei.wang
+2026-12-18T21:28:19.4555654Z #28 DONE 0.0s
+2026-12-18T21:28:19.4556119Z 
+2026-12-18T21:28:19.4556233Z #29 [auth] *:: robot/kolibri:pull,push robot/tihod-site:pull token for git.miyu.qihei.wang
+2026-12-18T21:28:19.4556343Z #29 DONE 0.0s
+2026-12-18T21:28:19.4556446Z 
+2026-12-18T21:28:19.4556539Z #27 exporting to image
+2026-12-18T21:28:20.1149127Z #27 pushing layers 1.1s done
+2026-12-18T21:28:20.1149572Z #27 pushing manifest for git.miyu.qihei.wang/robot/kolibri:da388352d80800b369ce89eb8524783365d3aba6@sha256:855af8f846967766bc894a3b19e5bd1a856fe4be81c4b9525b907d5e31ab630c
+2026-12-18T21:28:20.2476612Z #27 pushing manifest for git.miyu.qihei.wang/robot/kolibri:da388352d80800b369ce89eb8524783365d3aba6@sha256:855af8f846967766bc894a3b19e5bd1a856fe4be81c4b9525b907d5e31ab630c 0.1s done
+2026-12-18T21:28:20.2477218Z #27 DONE 8.0s
+2026-12-18T21:28:20.2496859Z Building git.miyu.qihei.wang/robot/kolibri-browser:da388352d80800b369ce89eb8524783365d3aba6
+2026-12-18T21:28:20.4407209Z #1 [internal] load build definition from browser.Dockerfile
+2026-12-18T21:28:20.4407702Z #1 transferring dockerfile: 222B done
+2026-12-18T21:28:20.4407816Z #1 DONE 0.0s
+2026-12-18T21:28:20.4407910Z 
+2026-12-18T21:28:20.4408005Z #2 [internal] load metadata for docker.io/pyd4vinci/scrapling:0.5.1
+2026-12-18T21:28:21.5379109Z #2 DONE 1.2s
+2026-12-18T21:28:21.6472148Z 
+2026-12-18T21:28:21.6472560Z #3 [internal] load .dockerignore
+2026-12-18T21:28:21.6472748Z #3 transferring context: 282B done
+2026-12-18T21:28:21.6472893Z #3 DONE 0.0s
+2026-12-18T21:28:21.6473070Z 
+2026-12-18T21:28:21.6473319Z #4 [internal] load build context
+2026-12-18T21:28:21.6473499Z #4 transferring context: 13.22kB 0.1s done
+2026-12-18T21:28:21.6473692Z #4 DONE 0.1s
+2026-12-18T21:28:21.6473838Z 
+2026-12-18T21:28:21.6473991Z #5 [1/2] FROM docker.io/pyd4vinci/scrapling:0.5.1@sha256:b4e92cde7e7e2d9f5940e90ee796cbf7340843a6de7213c0c409fe3d2aadfd87
+2026-12-18T21:28:21.6474149Z #5 resolve docker.io/pyd4vinci/scrapling:0.5.1@sha256:b4e92cde7e7e2d9f5940e90ee796cbf7340843a6de7213c0c409fe3d2aadfd87 done
+2026-12-18T21:28:21.6474348Z #5 DONE 0.1s
+2026-12-18T21:28:21.8003886Z 
+2026-12-18T21:28:21.8004273Z #5 [1/2] FROM docker.io/pyd4vinci/scrapling:0.5.1@sha256:b4e92cde7e7e2d9f5940e90ee796cbf7340843a6de7213c0c409fe3d2aadfd87
+2026-12-18T21:28:21.8152464Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 2.10MB / 440.08MB 0.2s
+2026-12-18T21:28:21.9675425Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 27.26MB / 440.08MB 0.3s
+2026-12-18T21:28:21.9675822Z #5 sha256:6c6fcdf7b661e23a682011e6b91be3c9a835c2853d0460a780502872c7215224 0B / 4.69MB 0.2s
+2026-12-18T21:28:21.9675974Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 0B / 148.60MB 0.2s
+2026-12-18T21:28:21.9676078Z #5 sha256:7b3836453b45413c09070b26e61665964f80f27cb1f2d6d4e641b466dded25eb 0B / 1.65kB 0.2s
+2026-12-18T21:28:22.1335976Z #5 sha256:7b3836453b45413c09070b26e61665964f80f27cb1f2d6d4e641b466dded25eb 1.65kB / 1.65kB 0.4s done
+2026-12-18T21:28:22.2660373Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 52.43MB / 440.08MB 0.5s
+2026-12-18T21:28:22.2660744Z #5 sha256:6c6fcdf7b661e23a682011e6b91be3c9a835c2853d0460a780502872c7215224 4.69MB / 4.69MB 0.5s done
+2026-12-18T21:28:22.2660950Z #5 sha256:f06983f643b32c5e2f221043b68f59226926199cf20728f4bc9dc001a79796d9 0B / 18.80MB 0.2s
+2026-12-18T21:28:22.4351300Z #5 sha256:f06983f643b32c5e2f221043b68f59226926199cf20728f4bc9dc001a79796d9 5.24MB / 18.80MB 0.3s
+2026-12-18T21:28:22.4351790Z #5 sha256:75a9017aec4fac232f2552b05eab5b37384ba85dcea9e0bc84b5b599122912e0 93B / 93B 0.1s done
+2026-12-18T21:28:22.5652888Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 126.88MB / 440.08MB 0.9s
+2026-12-18T21:28:22.5653517Z #5 sha256:f06983f643b32c5e2f221043b68f59226926199cf20728f4bc9dc001a79796d9 18.80MB / 18.80MB 0.4s done
+2026-12-18T21:28:22.5653689Z #5 sha256:acca7542dfc736e9ce20cbefc58b2d09822276d15d4a0c531531a6f1b057928e 251B / 251B 0.2s done
+2026-12-18T21:28:22.6881705Z #5 sha256:f574edac59d9f092df596f54e5b52656c803fd3ae30825b8ee5a189ed05f63d3 2.10MB / 12.12MB 0.2s
+2026-12-18T21:28:22.7963512Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 154.14MB / 440.08MB 1.1s
+2026-12-18T21:28:22.7964027Z #5 sha256:f574edac59d9f092df596f54e5b52656c803fd3ae30825b8ee5a189ed05f63d3 12.12MB / 12.12MB 0.3s done
+2026-12-18T21:28:22.7964179Z #5 sha256:6fc242d221a673263eabd14a9ad9584d3177c96e5cb504c891497338e2f912f5 0B / 29.86MB 0.2s
+2026-12-18T21:28:22.9728987Z #5 sha256:6fc242d221a673263eabd14a9ad9584d3177c96e5cb504c891497338e2f912f5 4.19MB / 29.86MB 0.3s
+2026-12-18T21:28:22.9729842Z #5 sha256:3eb77115150676568f88e2957181b8f7e3014e797f1ce8cd640086dfbed45e35 1.29MB / 1.29MB 0.2s
+2026-12-18T21:28:23.1402568Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 187.70MB / 440.08MB 1.4s
+2026-12-18T21:28:23.1428297Z #5 sha256:6fc242d221a673263eabd14a9ad9584d3177c96e5cb504c891497338e2f912f5 29.86MB / 29.86MB 0.6s done
+2026-12-18T21:28:23.1452789Z #5 sha256:3eb77115150676568f88e2957181b8f7e3014e797f1ce8cd640086dfbed45e35 1.29MB / 1.29MB 0.2s done
+2026-12-18T21:28:23.3292537Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 228.59MB / 440.08MB 1.7s
+2026-12-18T21:28:23.3293355Z #5 extracting sha256:6fc242d221a673263eabd14a9ad9584d3177c96e5cb504c891497338e2f912f5
+2026-12-18T21:28:23.4730046Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 11.53MB / 148.60MB 1.7s
+2026-12-18T21:28:23.6168441Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 272.63MB / 440.08MB 2.0s
+2026-12-18T21:28:23.7650578Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 298.84MB / 440.08MB 2.1s
+2026-12-18T21:28:23.7654022Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 23.07MB / 148.60MB 2.0s
+2026-12-18T21:28:23.9173692Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 325.06MB / 440.08MB 2.3s
+2026-12-18T21:28:24.0662159Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 352.32MB / 440.08MB 2.4s
+2026-12-18T21:28:24.0662590Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 33.55MB / 148.60MB 2.3s
+2026-12-18T21:28:24.2178285Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 379.58MB / 440.08MB 2.6s
+2026-12-18T21:28:24.3789204Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 404.75MB / 440.08MB 2.7s
+2026-12-18T21:28:24.3789651Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 44.04MB / 148.60MB 2.6s
+2026-12-18T21:28:24.5153628Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 430.96MB / 440.08MB 2.9s
+2026-12-18T21:28:24.6645722Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 57.67MB / 148.60MB 2.9s
+2026-12-18T21:28:24.8271761Z #5 sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 440.08MB / 440.08MB 3.0s done
+2026-12-18T21:28:24.8272360Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 68.16MB / 148.60MB 3.2s
+2026-12-18T21:28:24.9770010Z #5 extracting sha256:6fc242d221a673263eabd14a9ad9584d3177c96e5cb504c891497338e2f912f5 1.7s done
+2026-12-18T21:28:24.9770771Z #5 extracting sha256:3eb77115150676568f88e2957181b8f7e3014e797f1ce8cd640086dfbed45e35
+2026-12-18T21:28:25.1310349Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 80.74MB / 148.60MB 3.5s
+2026-12-18T21:28:25.2351933Z #5 extracting sha256:3eb77115150676568f88e2957181b8f7e3014e797f1ce8cd640086dfbed45e35 0.4s done
+2026-12-18T21:28:25.4264442Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 91.23MB / 148.60MB 3.8s
+2026-12-18T21:28:25.4268264Z #5 extracting sha256:f574edac59d9f092df596f54e5b52656c803fd3ae30825b8ee5a189ed05f63d3
+2026-12-18T21:28:25.5754582Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 99.61MB / 148.60MB 3.9s
+2026-12-18T21:28:25.8759084Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 111.15MB / 148.60MB 4.2s
+2026-12-18T21:28:26.0275829Z #5 extracting sha256:f574edac59d9f092df596f54e5b52656c803fd3ae30825b8ee5a189ed05f63d3 0.7s done
+2026-12-18T21:28:26.0276207Z #5 extracting sha256:acca7542dfc736e9ce20cbefc58b2d09822276d15d4a0c531531a6f1b057928e 0.0s done
+2026-12-18T21:28:26.0276324Z #5 extracting sha256:f06983f643b32c5e2f221043b68f59226926199cf20728f4bc9dc001a79796d9
+2026-12-18T21:28:26.1774489Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 123.73MB / 148.60MB 4.5s
+2026-12-18T21:28:26.4758467Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 137.36MB / 148.60MB 4.8s
+2026-12-18T21:28:26.4759002Z #5 extracting sha256:f06983f643b32c5e2f221043b68f59226926199cf20728f4bc9dc001a79796d9 0.4s done
+2026-12-18T21:28:26.4759219Z #5 extracting sha256:75a9017aec4fac232f2552b05eab5b37384ba85dcea9e0bc84b5b599122912e0 0.0s done
+2026-12-18T21:28:26.4759409Z #5 extracting sha256:7b3836453b45413c09070b26e61665964f80f27cb1f2d6d4e641b466dded25eb done
+2026-12-18T21:28:26.6366489Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 145.75MB / 148.60MB 5.0s
+2026-12-18T21:28:26.7403607Z #5 sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 148.60MB / 148.60MB 5.1s done
+2026-12-18T21:28:26.7404093Z #5 extracting sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7
+2026-12-18T21:28:32.7543328Z #5 extracting sha256:7457f32fcb77127742dbff1f1a779c1ef5b1a6989a0d6e9aa6095bded1b275a7 6.0s done
+2026-12-18T21:28:32.7543862Z #5 DONE 11.2s
+2026-12-18T21:28:32.8769404Z 
+2026-12-18T21:28:32.8770006Z #5 [1/2] FROM docker.io/pyd4vinci/scrapling:0.5.1@sha256:b4e92cde7e7e2d9f5940e90ee796cbf7340843a6de7213c0c409fe3d2aadfd87
+2026-12-18T21:28:32.8770254Z #5 extracting sha256:6c6fcdf7b661e23a682011e6b91be3c9a835c2853d0460a780502872c7215224 0.1s done
+2026-12-18T21:28:32.8770465Z #5 DONE 11.3s
+2026-12-18T21:28:33.0281400Z 
+2026-12-18T21:28:33.0281827Z #5 [1/2] FROM docker.io/pyd4vinci/scrapling:0.5.1@sha256:b4e92cde7e7e2d9f5940e90ee796cbf7340843a6de7213c0c409fe3d2aadfd87
+2026-12-18T21:28:33.0281984Z #5 extracting sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253
+2026-12-18T21:28:41.0431642Z #5 extracting sha256:16683de64ead7269266ab6b894531f3f87cac977c744ad4f546d61db16564253 8.2s done
+2026-12-18T21:28:41.0432097Z #5 DONE 19.5s
+2026-12-18T21:28:41.2708162Z 
+2026-12-18T21:28:41.2708555Z #6 [2/2] COPY apps/browser/server.py apps/browser/operations.py /app/browser/
+2026-12-18T21:28:41.2708747Z #6 DONE 0.0s
+2026-12-18T21:28:41.2709023Z 
+2026-12-18T21:28:41.2709117Z #7 [auth] *:: robot/kolibri-browser:pull,push token for git.miyu.qihei.wang
+2026-12-18T21:28:41.2709213Z #7 DONE 0.0s
+2026-12-18T21:28:41.2709295Z 
+2026-12-18T21:28:41.2709512Z #8 exporting to image
+2026-12-18T21:28:41.2709600Z #8 exporting layers 0.0s done
+2026-12-18T21:28:41.2709723Z #8 exporting manifest sha256:d2d9529f9c6f73ccd92343c99c5218f0c644ce5c79d2ab5347908d31233c457f done
+2026-12-18T21:28:41.2709819Z #8 exporting config sha256:6c5cd263ed4f364561d3911d917b4b02e6aab53aaf1635c63a0b23d5d281da89 done
+2026-12-18T21:28:41.2709988Z #8 pushing layers
+2026-12-18T21:28:47.4675954Z #8 pushing layers 6.4s done
+2026-12-18T21:28:47.4677275Z #8 pushing manifest for git.miyu.qihei.wang/robot/kolibri-browser:da388352d80800b369ce89eb8524783365d3aba6@sha256:d2d9529f9c6f73ccd92343c99c5218f0c644ce5c79d2ab5347908d31233c457f
+2026-12-18T21:28:47.5795619Z #8 pushing manifest for git.miyu.qihei.wang/robot/kolibri-browser:da388352d80800b369ce89eb8524783365d3aba6@sha256:d2d9529f9c6f73ccd92343c99c5218f0c644ce5c79d2ab5347908d31233c457f 0.1s done
+2026-12-18T21:28:47.5796035Z #8 DONE 6.5s
+2026-12-18T21:28:47.5839517Z Building git.miyu.qihei.wang/robot/kolibri-shell-lite:da388352d80800b369ce89eb8524783365d3aba6
+2026-12-18T21:28:47.7772569Z #1 [internal] load build definition from shell.Dockerfile
+2026-12-18T21:28:47.7772928Z #1 transferring dockerfile: 5.08kB done
+2026-12-18T21:28:47.7773194Z #1 DONE 0.0s
+2026-12-18T21:28:47.7773297Z 
+2026-12-18T21:28:47.7773425Z #2 [internal] load metadata for docker.io/library/archlinux:base
+2026-12-18T21:28:48.6095437Z #2 DONE 1.0s
+2026-12-18T21:28:48.7813985Z 
+2026-12-18T21:28:48.7814572Z #3 [internal] load .dockerignore
+2026-12-18T21:28:48.7815039Z #3 transferring context: 282B done
+2026-12-18T21:28:48.7815181Z #3 DONE 0.0s
+2026-12-18T21:28:48.7815267Z 
+2026-12-18T21:28:48.7815397Z #4 [internal] load build context
+2026-12-18T21:28:48.7815491Z #4 transferring context: 67.52kB done
+2026-12-18T21:28:48.7815579Z #4 DONE 0.0s
+2026-12-18T21:28:48.7815690Z 
+2026-12-18T21:28:48.7815814Z #5 [execd 1/7] FROM docker.io/library/archlinux:base@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
+2026-12-18T21:28:48.7815959Z #5 resolve docker.io/library/archlinux:base@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c done
+2026-12-18T21:28:48.7816209Z #5 sha256:388afbf03cc33d9c9048b67e4ba8d8f44e6c97effec1188cbbe34b7a685c7848 8.71kB / 8.71kB 0.1s done
+2026-12-18T21:28:48.9560575Z #5 sha256:b5148c52040d61e0d5c0dc280c73f62c084004cbd4830e2af4fbe77f80a0bc4d 3.15MB / 133.68MB 0.2s
+2026-12-18T21:28:48.9560952Z #5 sha256:b5148c52040d61e0d5c0dc280c73f62c084004cbd4830e2af4fbe77f80a0bc4d 27.26MB / 133.68MB 0.3s
+2026-12-18T21:28:49.1048720Z #5 sha256:b5148c52040d61e0d5c0dc280c73f62c084004cbd4830e2af4fbe77f80a0bc4d 57.67MB / 133.68MB 0.5s
+2026-12-18T21:28:49.2547731Z #5 sha256:b5148c52040d61e0d5c0dc280c73f62c084004cbd4830e2af4fbe77f80a0bc4d 90.18MB / 133.68MB 0.6s
+2026-12-18T21:28:49.4048179Z #5 sha256:b5148c52040d61e0d5c0dc280c73f62c084004cbd4830e2af4fbe77f80a0bc4d 123.73MB / 133.68MB 0.8s
+2026-12-18T21:28:49.5549016Z #5 sha256:b5148c52040d61e0d5c0dc280c73f62c084004cbd4830e2af4fbe77f80a0bc4d 133.68MB / 133.68MB 0.9s
+2026-12-18T21:28:49.6569451Z #5 sha256:b5148c52040d61e0d5c0dc280c73f62c084004cbd4830e2af4fbe77f80a0bc4d 133.68MB / 133.68MB 1.0s done
+2026-12-18T21:28:49.6569984Z #5 extracting sha256:b5148c52040d61e0d5c0dc280c73f62c084004cbd4830e2af4fbe77f80a0bc4d
+2026-12-18T21:28:53.7810622Z #5 extracting sha256:b5148c52040d61e0d5c0dc280c73f62c084004cbd4830e2af4fbe77f80a0bc4d 4.1s done
+2026-12-18T21:28:53.7811172Z #5 DONE 5.2s
+2026-12-18T21:28:54.1850172Z 
+2026-12-18T21:28:54.1850583Z #6 [execd 2/7] RUN pacman -Syu --noconfirm --needed elixir erlang-sasl
+2026-12-18T21:28:54.1850861Z #6 ERROR: mount callback failed on /run/user/1000/containerd-mount1219180515: write /run/user/1000/containerd-mount1219180515/usr/share/iana-etc/port-numbers.iana: no space left on device
+2026-12-18T21:28:54.2130772Z 
+2026-12-18T21:28:54.2139985Z #7 [sandbox 2/2] RUN --mount=type=cache,target=/var/cache/pacman/pkg   pacman -Syu --noconfirm --needed     bash ca-certificates lksctp-tools ncurses openssl     python python-pip python-pillow uv     ffmpeg fontconfig imagemagick tlottie noto-fonts     curl wget git jq go-yq ripgrep fd tree file less nano vim diffutils patch which     tar gzip xz zip unzip 7zip rsync poppler sqlite procps-ng tzdata iputils   && groupadd -g 2000 exec
+2026-12-18T21:28:54.2140428Z #7 ERROR: mount callback failed on /run/user/1000/containerd-mount1219180515: write /run/user/1000/containerd-mount1219180515/usr/share/iana-etc/port-numbers.iana: no space left on device
+2026-12-18T21:28:54.2140591Z ------
+2026-12-18T21:28:54.2140817Z  > [execd 2/7] RUN pacman -Syu --noconfirm --needed elixir erlang-sasl:
+2026-12-18T21:28:54.2151396Z ------
+2026-12-18T21:28:54.2151767Z ------
+2026-12-18T21:28:54.2152261Z  > [sandbox 2/2] RUN --mount=type=cache,target=/var/cache/pacman/pkg   pacman -Syu --noconfirm --needed     bash ca-certificates lksctp-tools ncurses openssl     python python-pip python-pillow uv     ffmpeg fontconfig imagemagick tlottie noto-fonts     curl wget git jq go-yq ripgrep fd tree file less nano vim diffutils patch which     tar gzip xz zip unzip 7zip rsync poppler sqlite procps-ng tzdata iputils   && groupadd -g 2000 exec:
+2026-12-18T21:28:54.2152568Z ------
+2026-12-18T21:28:54.2168352Z shell.Dockerfile:4
+2026-12-18T21:28:54.2169039Z --------------------
+2026-12-18T21:28:54.2169446Z    2 |     # The writable layer lets operators install packages with pacman.
+2026-12-18T21:28:54.2170631Z    3 |     FROM archlinux:base AS execd
+2026-12-18T21:28:54.2171051Z    4 | >>> RUN pacman -Syu --noconfirm --needed elixir erlang-sasl
+2026-12-18T21:28:54.2173928Z    5 |     
+2026-12-18T21:28:54.2174223Z    6 |     ENV MIX_ENV=prod
+2026-12-18T21:28:54.2174575Z --------------------
+2026-12-18T21:28:54.2175257Z error: failed to solve: ResourceExhausted: failed to compute cache key: mount callback failed on /run/user/1000/containerd-mount1219180515: write /run/user/1000/containerd-mount1219180515/usr/share/iana-etc/port-numbers.iana: no space left on device
+2026-12-18T21:28:54.6548923Z ⚙️ [runner]: plugin exec: exit code 1
+2026-12-18T21:28:54.6553518Z 🏁  Job failed
+2026-12-18T21:28:57.1702072Z Job 'publish' failed
