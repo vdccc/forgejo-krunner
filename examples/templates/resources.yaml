@@ -23,8 +23,14 @@ spec:
 {{ toYaml $resource }}
 {{ end }}
 {{ if .Values.buildkit.enabled }}
+{{ range $doc := splitList "\n---\n" (.Files.Get "buildkit/buildkit.yaml") }}
+{{- $resource := fromYaml $doc }}
+{{- if and $.Values.buildkit.storageSize (eq $resource.kind "PersistentVolumeClaim") }}
+{{- $_ := set $resource.spec.resources.requests "storage" $.Values.buildkit.storageSize }}
+{{- end }}
 ---
-{{ .Files.Get "buildkit/buildkit.yaml" }}
+{{ toYaml $resource }}
+{{ end }}
 ---
 {{ .Files.Get "buildkit/network.yaml" }}
 {{ end }}

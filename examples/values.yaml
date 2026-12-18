@@ -11,6 +11,8 @@ pullSecret: ''
 extraJobEgress: []
 buildkit:
   enabled: false
+  # Override the bundled PVC size. Existing claims require expansion support.
+  storageSize: ''
   # Mounted in EVERY job. Only set for a dedicated trusted runner.
   clientSecret: ''
   # Issue and copy client credentials instead of supplying clientSecret.

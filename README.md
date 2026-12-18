@@ -143,6 +143,8 @@ For private images add `imagePullSecrets: [{name: registry}]` to both service ac
 
 The [BuildKit example](examples/buildkit) runs one rootless builder with a 16 GiB cache claim using the default storage class. It needs user namespaces, unconfined AppArmor and seccomp, and disables the BuildKit process sandbox. **Use one builder per trust domain** and isolate it from sensitive workloads. These exceptions are not applied to job Pods.
 
+Override the claim size with `--set buildkit.storageSize=24Gi`. For an existing installation, specify the current size to keep it. Increasing it requires a storage class that supports expansion or recreating the cache claim. The size includes active builds; it does not change the garbage collection target.
+
 **Helm with cert-manager:** repeat the install command with `--set buildkit.enabled=true,buildkit.certManager.enabled=true`. The chart creates a dedicated namespaced CA, server and client certificates, and mounts the client credentials in every job. To use an existing dedicated CA Issuer named `buildkit` in `krunner`, also set `buildkit.certManager.createCA=false`. Do not set `buildkit.clientSecret` in managed mode.
 
 The initial sync Job waits for issuance. An hourly CronJob copies renewed credentials. The sync account can get and patch only `krunner-jobs/buildkit-client`; it cannot read the CA signing key. Check `kubectl -n krunner get certificates,jobs` and back up the `buildkit-ca` Secret securely. Do not enable managed issuance over existing manually managed resources with the same names.
