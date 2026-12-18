@@ -164,11 +164,13 @@ The builder checks the mounted TLS files every minute and restarts after two con
 
 The client mount is off by default. Enabling it gives **every job on this runner** the client key. Use a dedicated runner and job namespace for trusted builds. Only `ca.crt`, `tls.crt` and `tls.key` are projected read-only as `/etc/buildkit/{ca,cert,key}.pem`. Keep the signing key out of both the job namespace and Forgejo. With manual TLS, renew both Secrets before expiry.
 
-To rebuild this project's images, set the Forgejo variable `BUILDKIT_HOST=tcp://buildkit.krunner.svc:1234` and secrets `REGISTRY_USER` and `REGISTRY_TOKEN` (package write access). Dispatch [Publish runner images](.forgejo/workflows/images.yml) from a reviewed ref. It uses `buildctl --tlsdir /etc/buildkit`, prints digest references and does not upgrade the running installation.
+To publish from Forgejo, set the variable `BUILDKIT_HOST=tcp://buildkit.krunner.svc:1234` and secrets `REGISTRY_USER` and `REGISTRY_TOKEN` (package write access). Dispatch [Publish runner images and Helm chart](.forgejo/workflows/images.yml) from a reviewed ref. The workflow uses `buildctl --tlsdir /etc/buildkit` and does not upgrade the running installation.
 
 </details>
 
 ## Publishing a release
+
+Push a stable `vX.Y.Z` tag on Forgejo to publish chart version `X.Y.Z` automatically. The [Forgejo workflow](.forgejo/workflows/images.yml) pushes both images tagged with the commit SHA and pins their digests in `oci://<forgejo-host>/<owner>/charts/forgejo-krunner`. Manual dispatch remains available. For refs other than release tags, install with `--version 0.0.0-sha.<full-commit-sha>`.
 
 Push a stable `vX.Y.Z` tag on GitHub. The [release workflow](.github/workflows/release.yml) uses `GITHUB_TOKEN` to publish `ghcr.io/<owner>/forgejo-krunner` and `ghcr.io/<owner>/ci-ubuntu`, then attaches `forgejo-krunner.tgz` to the release. The chart version is the tag without `v`.
 
