@@ -16,8 +16,8 @@ spec:
 {{ end }}
 {{ range $doc := splitList "\n---\n" (.Files.Get "kubernetes/rbac.yaml") }}
 {{- $resource := fromYaml $doc }}
-{{- if and $.Values.pullSecret (eq $resource.kind "ServiceAccount") }}
-{{- $_ := set $resource "imagePullSecrets" (list (dict "name" $.Values.pullSecret)) }}
+{{- if and $.Values.imagePullSecrets (eq $resource.kind "ServiceAccount") }}
+{{- $_ := set $resource "imagePullSecrets" $.Values.imagePullSecrets }}
 {{- end }}
 ---
 {{ toYaml $resource }}

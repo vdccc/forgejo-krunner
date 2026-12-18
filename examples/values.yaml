@@ -5,8 +5,8 @@ runnerUUID: ''
 pluginImage: ''
 jobImage: ''
 
-# Optional Docker config Secret name, present in both namespaces.
-pullSecret: ''
+# Each pull Secret must exist in both krunner and krunner-jobs.
+imagePullSecrets: []
 # Additional NetworkPolicy egress rules for jobs reaching private services.
 extraJobEgress: []
 buildkit:

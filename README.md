@@ -81,7 +81,7 @@ helm upgrade --install krunner ./examples -n krunner \
 <details>
 <summary>Private registry? Add pull credentials</summary>
 
-Add `--set pullSecret=registry` to the Helm command. After Helm creates `krunner-jobs`, run this with `DOCKER_AUTH_FILE` pointing to a read-only Docker config. The Pods will retry image pulls once credentials exist.
+Add `--set-string 'imagePullSecrets[0].name=registry'` to the Helm command. After Helm creates `krunner-jobs`, run this with `DOCKER_AUTH_FILE` pointing to a read-only Docker config. The Pods will retry image pulls once credentials exist.
 
 ```sh
 for ns in krunner krunner-jobs; do
