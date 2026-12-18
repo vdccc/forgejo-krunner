@@ -141,7 +141,7 @@ For private images add `imagePullSecrets: [{name: registry}]` to both service ac
 <details>
 <summary>Optional: build and push images from workflows with BuildKit</summary>
 
-The [BuildKit example](examples/buildkit) runs one rootless builder with a 6 GiB cache claim using the default storage class. It needs user namespaces, unconfined AppArmor and seccomp, and disables the BuildKit process sandbox. **Use one builder per trust domain** and isolate it from sensitive workloads. These exceptions are not applied to job Pods.
+The [BuildKit example](examples/buildkit) runs one rootless builder with a 16 GiB cache claim using the default storage class. It needs user namespaces, unconfined AppArmor and seccomp, and disables the BuildKit process sandbox. **Use one builder per trust domain** and isolate it from sensitive workloads. These exceptions are not applied to job Pods.
 
 **Helm with cert-manager:** repeat the install command with `--set buildkit.enabled=true,buildkit.certManager.enabled=true`. The chart creates a dedicated namespaced CA, server and client certificates, and mounts the client credentials in every job. To use an existing dedicated CA Issuer named `buildkit` in `krunner`, also set `buildkit.certManager.createCA=false`. Do not set `buildkit.clientSecret` in managed mode.
 
