@@ -170,7 +170,7 @@ To publish from Forgejo, set the variable `BUILDKIT_HOST=tcp://buildkit.krunner.
 
 ## Publishing a release
 
-Push a stable `vX.Y.Z` tag on Forgejo to publish chart version `X.Y.Z` automatically. The [Forgejo workflow](.forgejo/workflows/images.yml) pushes both images tagged with the commit SHA and pins their digests in `oci://<forgejo-host>/<owner>/charts/forgejo-krunner`. Manual dispatch remains available. For refs other than release tags, install with `--version 0.0.0-sha.<full-commit-sha>`.
+Push a stable `vX.Y.Z` tag on Forgejo to publish chart version `X.Y.Z` automatically. The [Forgejo workflow](.forgejo/workflows/images.yml) publishes both images and the OCI chart under the lowercase `REGISTRY_USER`, not the repository owner. It tags images with the commit SHA and pins their digests in `oci://<forgejo-host>/<registry-user>/charts/forgejo-krunner`. Manual dispatch remains available. For refs other than release tags, install with `--version 0.0.0-sha.<full-commit-sha>`.
 
 Push a stable `vX.Y.Z` tag on GitHub. The [release workflow](.github/workflows/release.yml) uses `GITHUB_TOKEN` to publish `ghcr.io/<owner>/forgejo-krunner` and `ghcr.io/<owner>/ci-ubuntu`, then attaches `forgejo-krunner.tgz` to the release. The chart version is the tag without `v`.
 

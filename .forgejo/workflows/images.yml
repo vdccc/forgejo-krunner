@@ -25,7 +25,7 @@ jobs:
           [[ ${BUILDKIT_HOST:?} == tcp://* && $FORGEJO_SERVER_URL == https://* ]]
           registry=${FORGEJO_SERVER_URL#https://}
           registry=${registry%%/*}
-          owner=${FORGEJO_REPOSITORY_OWNER,,}
+          owner=${REGISTRY_USER,,}
 
           DOCKER_CONFIG=$(mktemp -d /tmp/krunner.XXXXXXXXXX)
           export DOCKER_CONFIG
