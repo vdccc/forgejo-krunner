@@ -1,5 +1,7 @@
-name: Publish runner images
+name: Publish runner images and Helm chart
 on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
 
 jobs:
@@ -10,7 +12,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build and push both images
+      - name: Build and publish both images and the OCI chart
         shell: bash
         env:
           BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
@@ -32,6 +34,17 @@ jobs:
           printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$registry" "$auth" > "$DOCKER_CONFIG/config.json"
           unset auth REGISTRY_USER REGISTRY_TOKEN
 
+          cd "$DOCKER_CONFIG"
+          node -e '
+            fetch("https://get.helm.sh/helm-v3.20.2-linux-amd64.tar.gz").then(async response => {
+              if (!response.ok) throw Error(response.statusText)
+              await require("fs/promises").writeFile("helm.tar.gz", response.body)
+            })'
+          echo '258e830a9e613c8a7a302d6059b4bb3b9758f2f3e1bb8ea0d707ce10a9a72fea  helm.tar.gz' | sha256sum -c -
+          tar -xzf helm.tar.gz --strip-components=1 linux-amd64/helm
+          cd - >/dev/null
+          export PATH="$DOCKER_CONFIG:$PATH" HELM_REGISTRY_CONFIG="$DOCKER_CONFIG/config.json"
+
           publish() {
             local image="$registry/$owner/$2" digest
             buildctl --addr "$BUILDKIT_HOST" --tlsdir /etc/buildkit build \
@@ -39,8 +52,30 @@ jobs:
               --opt "filename=$1.Dockerfile" --output "type=image,name=$image:$FORGEJO_SHA,push=true" \
               --metadata-file "$DOCKER_CONFIG/image.json"
             digest=$(node -p 'require(process.argv[1])["containerimage.digest"]' "$DOCKER_CONFIG/image.json")
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf -v "$3" '%s@%s' "$image" "$digest"
             printf '%s@%s\n' "$image" "$digest"
           }
 
-          publish plugin forgejo-krunner
-          publish ubuntu ci-ubuntu
+          publish plugin forgejo-krunner plugin_image
+          publish ubuntu ci-ubuntu job_image
+
+          version="0.0.0-sha.$FORGEJO_SHA"
+          if [[ $FORGEJO_REF =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            version=${BASH_REMATCH[1]}
+          fi
+          cp -R examples "$DOCKER_CONFIG/chart"
+          cd "$DOCKER_CONFIG"
+          sed -i -e "s|^pluginImage:.*|pluginImage: '$plugin_image'|" \
+                 -e "s|^jobImage:.*|jobImage: '$job_image'|" chart/values.yaml
+          flags=(
+            -n krunner
+            --set-string forgejoURL=https://forgejo.example.org
+            --set-string runnerUUID=00000000-0000-4000-8000-000000000001
+          )
+          helm lint chart "${flags[@]}"
+          helm package chart --version "$version" --app-version "$FORGEJO_SHA"
+          archive="forgejo-krunner-$version.tgz"
+          helm template krunner "$archive" "${flags[@]}" --kube-version 1.33.0 \
+            --set buildkit.enabled=true,buildkit.certManager.enabled=true >/dev/null
+          helm push "$archive" "oci://$registry/$owner/charts"
