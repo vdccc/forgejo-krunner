@@ -57,7 +57,8 @@ spec:
             - --tlskey=/tls/tls.key
             - --oci-worker-no-process-sandbox
             - --oci-worker-gc=true
-            - --oci-worker-gc-keepstorage=1000,1000,4000
+            # Keep the full shell image, pacman packages and uv caches resident.
+            - --oci-worker-gc-keepstorage=2000,2000,14000
           securityContext:
             seccompProfile: {type: Unconfined}
             appArmorProfile: {type: Unconfined}
