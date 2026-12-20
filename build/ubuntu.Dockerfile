@@ -12,7 +12,7 @@ FROM moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e
 
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        bash ca-certificates coreutils findutils git grep gzip libatomic1 libstdc++6 sed tar \
+        bash ca-certificates coreutils curl findutils git grep gzip libatomic1 libstdc++6 sed tar \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=buildkit /usr/bin/buildctl /usr/local/bin/buildctl
