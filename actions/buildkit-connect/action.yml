@@ -1,0 +1,12 @@
+name: Connect to BuildKit
+description: Check a remote BuildKit worker and pass its connection settings to later steps.
+inputs:
+  address:
+    description: Remote tcp://host:port BuildKit address.
+    required: true
+  tls_dir:
+    description: Directory containing the BuildKit client certificates.
+    default: /etc/buildkit
+runs:
+  using: node20
+  main: index.cjs

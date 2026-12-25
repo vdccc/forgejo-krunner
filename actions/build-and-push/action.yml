@@ -1,0 +1,18 @@
+name: Build and push images
+description: Build Dockerfiles in parallel and push immutable release tags through BuildKit.
+inputs:
+  builds:
+    description: JSON array of objects with image, dockerfile, and optional context and target.
+    required: true
+  tag:
+    description: Tag to push. All images receive the same tag.
+    required: true
+  build_args:
+    description: Optional JSON object of Dockerfile build argument names and string values.
+    default: '{}'
+outputs:
+  images:
+    description: JSON array of successfully pushed image names without tags.
+runs:
+  using: node20
+  main: index.cjs

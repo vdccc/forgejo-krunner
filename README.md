@@ -30,6 +30,15 @@ Runner requests deletion when the job ends. The plugin also sweeps expired or te
 
 The job image includes Bash, Git, curl, Node.js 24, `buildctl`, `crane` 0.22.1 and Helm 3.20.2. It has a read-only root filesystem, a writable `/shared` workspace and `/tmp`. Bake extra packages into [the image](build/ubuntu.Dockerfile); there is no `sudo` or runtime `apt install`. Workflow image overrides, service containers, added capabilities and Docker actions are unsupported. A separate BuildKit daemon is optional.
 
+## Release actions
+
+Pin a commit of this repository in Forgejo workflows to use
+[`actions/buildkit-connect`](actions/buildkit-connect/action.yml),
+[`actions/build-and-push`](actions/build-and-push/action.yml), and
+[`actions/promote`](actions/promote/action.yml). They use the job image's
+`buildctl` and `crane`; supply the BuildKit connection and registry credentials
+from the consuming workflow. Run `node --test actions/release.test.cjs` locally.
+
 ## Install
 
 Use Helm on Linux Kubernetes 1.33+ with NetworkPolicy enforcement. The chart runs one job at a time. No BuildKit server is required.

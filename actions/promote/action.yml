@@ -1,0 +1,21 @@
+name: Promote images
+description: Promote a complete set of image digests if the triggering commit is still at the branch head.
+inputs:
+  images:
+    description: JSON array of image names without tags.
+    required: true
+  source_tag:
+    description: Tag present on all built images.
+    required: true
+  target_tag:
+    description: Tag to update on all images.
+    default: latest
+  token:
+    description: Forgejo token with read access to the current repository.
+    required: true
+outputs:
+  promoted:
+    description: True after updating all tags; false if the branch advanced.
+runs:
+  using: node20
+  main: index.cjs
