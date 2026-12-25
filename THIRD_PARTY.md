@@ -36,6 +36,7 @@ Both images include this file, the GPL and the Go license under `/usr/share/lice
 
 - **Plugin:** [go.mod](go.mod) pins the Go dependencies, including Kubernetes client-go and gRPC (Apache-2.0). The plugin image collects top-level license and notice files for the modules used by the build under `modules/`. The protocol exception above applies even though the Runner module's root license is GPL.
 - **Job:** [Node.js](https://github.com/nodejs/node/blob/v24.24.0/LICENSE) includes its dependency notices in the Node distribution license. `buildctl` comes from [BuildKit](https://github.com/moby/buildkit/blob/v0.35.2/LICENSE) (Apache-2.0). The image includes `LICENSE.node` and `LICENSE.buildkit`. Ubuntu packages have their own licensing terms; consult the package copyright files under `/usr/share/doc/` and the matching Ubuntu source packages.
+  The job image also includes [crane](https://github.com/google/go-containerregistry/blob/v0.22.1/LICENSE) and [Helm](https://github.com/helm/helm/blob/v3.20.2/LICENSE), both Apache-2.0, with their upstream notices as `LICENSE.crane` and `LICENSE.helm`.
 
 ## Redistributing builds
 

@@ -28,7 +28,7 @@ Only the plugin receives Kubernetes API credentials. It starts a non-root Pod fr
 
 Runner requests deletion when the job ends. The plugin also sweeps expired or terminal Pods after a restart. The Pod deadline is the shorter of the supplied timeout and 45 minutes.
 
-The job image includes Bash, Git, curl, Node.js 24 and `buildctl`. It has a read-only root filesystem, a writable `/shared` workspace and `/tmp`. Bake extra packages into [the image](build/ubuntu.Dockerfile); there is no `sudo` or runtime `apt install`. Workflow image overrides, service containers, added capabilities and Docker actions are unsupported. A separate BuildKit daemon is optional.
+The job image includes Bash, Git, curl, Node.js 24, `buildctl`, `crane` 0.22.1 and Helm 3.20.2. It has a read-only root filesystem, a writable `/shared` workspace and `/tmp`. Bake extra packages into [the image](build/ubuntu.Dockerfile); there is no `sudo` or runtime `apt install`. Workflow image overrides, service containers, added capabilities and Docker actions are unsupported. A separate BuildKit daemon is optional.
 
 ## Install
 
