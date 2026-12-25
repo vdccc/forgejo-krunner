@@ -260,6 +260,44 @@ test('promotion preflights every digest, rechecks branch head, and tags by diges
   assert.equal(f.output(), 'promoted=true\n');
 });
 
+test('registry login writes temporary Docker credentials and namespace outputs', t => {
+  const f = fixture(t);
+  const result = f.run('registry-login', {
+    INPUT_USERNAME: 'Robot',
+    INPUT_TOKEN: 's3cret',
+    INPUT_REGISTRY: '',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const lines = f.output().trim().split('\n').map(line => line.split('='));
+  const outputs = Object.fromEntries(lines);
+  assert.equal(outputs.registry_host, 'forgejo.test');
+  assert.equal(outputs.registry_owner, 'robot');
+  assert.equal(outputs.registry, 'forgejo.test/robot');
+  assert.match(outputs.docker_config, /krunner-registry-/);
+  const config = JSON.parse(readFileSync(join(outputs.docker_config, 'config.json'), 'utf8'));
+  assert.deepEqual(config, {
+    auths: { 'forgejo.test': { auth: Buffer.from('Robot:s3cret').toString('base64') } },
+  });
+  assert.equal(f.env(), `DOCKER_CONFIG=${outputs.docker_config}\n`);
+  rmSync(outputs.docker_config, { recursive: true, force: true });
+});
+
+test('registry login requires credentials and validates the host', t => {
+  const missing = fixture(t);
+  const missingResult = missing.run('registry-login', { INPUT_USERNAME: 'robot', INPUT_TOKEN: '' });
+  assert.notEqual(missingResult.status, 0);
+  assert.match(missingResult.stderr, /token/);
+
+  const badHost = fixture(t);
+  const badHostResult = badHost.run('registry-login', {
+    INPUT_USERNAME: 'robot',
+    INPUT_TOKEN: 's3cret',
+    INPUT_REGISTRY: 'https://registry.test/path',
+  });
+  assert.notEqual(badHostResult.status, 0);
+  assert.match(badHostResult.stderr, /registry host/);
+});
+
 for (const reason of ['STALE', 'ADVANCED', 'MISSING']) {
   test(`promotion leaves tags unchanged when ${reason.toLowerCase()}`, t => {
     const f = fixture(t);

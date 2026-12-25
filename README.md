@@ -34,6 +34,7 @@ The job image includes Bash, Git, curl, Node.js 24, `buildctl`, `crane` 0.22.1 a
 
 Pin a commit of this repository in Forgejo workflows to use
 [`actions/buildkit-connect`](actions/buildkit-connect/action.yml),
+[`actions/registry-login`](actions/registry-login/action.yml),
 [`actions/build-and-push`](actions/build-and-push/action.yml), and
 [`actions/promote`](actions/promote/action.yml). They use the job image's
 `buildctl` and `crane`; supply the BuildKit connection and registry credentials
