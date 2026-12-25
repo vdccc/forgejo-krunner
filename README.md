@@ -46,14 +46,14 @@ actions pick those variables up automatically; image inputs may be short names
 resolved against `REGISTRY`. Later steps need no environment variables:
 
 ```yaml
-- uses: https://forgejo.example.com/owner/forgejo-krunner/actions/configure@<commit>
+- uses: https://forgejo.example.com/owner/forgejo-krunner/actions/configure@<tag>
   with:
     username: ${{ secrets.REGISTRY_USER }}
     token: ${{ secrets.REGISTRY_TOKEN }}
-- uses: https://forgejo.example.com/owner/forgejo-krunner/actions/build-and-push@<commit>
+- uses: https://forgejo.example.com/owner/forgejo-krunner/actions/build-and-push@<tag>
   with:
     builds: '[{"image":"app","dockerfile":"build/app.Dockerfile"}]'
-- uses: https://forgejo.example.com/owner/forgejo-krunner/actions/promote@<commit>
+- uses: https://forgejo.example.com/owner/forgejo-krunner/actions/promote@<tag>
   with:
     images: '["app"]'
     source_tag: ${{ github.sha }}
