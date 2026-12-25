@@ -4,6 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { appendFileSync } = require('node:fs');
 
 const IMAGE_PATTERN = /^[^/,\s@]+(?:\/[^/,\s:@]+)+$/;
+const IMAGE_NAME_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
 const TAG_PATTERN = /^[\w][\w.-]{0,127}$/;
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
 
@@ -61,6 +62,20 @@ function publish(images, sourceTag, targetTag, commit) {
   return true;
 }
 
+function resolveImageName(raw) {
+  if (IMAGE_PATTERN.test(raw)) {
+    return raw;
+  }
+  if (IMAGE_NAME_PATTERN.test(raw)) {
+    const registry = (process.env.REGISTRY || '').trim().replace(/\/+$/, '');
+    if (!registry) {
+      throw new Error(`Image ${JSON.stringify(raw)} needs REGISTRY; run the configure action or use a full image name`);
+    }
+    return `${registry}/${raw}`;
+  }
+  throw new Error(`Expected an image repository without tag, got ${JSON.stringify(raw)}`);
+}
+
 function parseImages(raw) {
   let images;
   try {
@@ -69,10 +84,14 @@ function parseImages(raw) {
     throw new Error('Expected a list of image names without tags');
   }
   if (!Array.isArray(images) || images.length === 0 ||
-      images.some(image => typeof image !== 'string' || !IMAGE_PATTERN.test(image))) {
+      images.some(image => typeof image !== 'string' || !image)) {
     throw new Error('Expected a list of image names without tags');
   }
-  return images;
+  try {
+    return images.map(resolveImageName);
+  } catch {
+    throw new Error('Expected a list of image names without tags');
+  }
 }
 
 function main() {

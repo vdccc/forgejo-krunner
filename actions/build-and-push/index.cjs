@@ -7,6 +7,7 @@ const { tmpdir } = require('node:os');
 const { basename, dirname, join } = require('node:path');
 
 const IMAGE_PATTERN = /^[^/,\s@]+(?:\/[^/,\s:@]+)+$/;
+const IMAGE_NAME_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
 const TAG_PATTERN = /^[\w][\w.-]{0,127}$/;
 const BUILD_ARG_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 const BUILDKIT_ADDRESS_PATTERN = /^tcp:\/\/[^/\s]+:\d+$/;
@@ -46,6 +47,23 @@ function validatePath(value, name) {
   return value;
 }
 
+function resolveImageName(raw) {
+  if (typeof raw !== 'string' || !raw || /[\0\r\n]/.test(raw)) {
+    throw new Error(`Expected an image repository without tag, got ${JSON.stringify(raw)}`);
+  }
+  if (IMAGE_PATTERN.test(raw)) {
+    return raw;
+  }
+  if (IMAGE_NAME_PATTERN.test(raw)) {
+    const registry = (process.env.REGISTRY || '').trim().replace(/\/+$/, '');
+    if (!registry) {
+      throw new Error(`Image ${JSON.stringify(raw)} needs REGISTRY; run the configure action or use a full image name`);
+    }
+    return `${registry}/${raw}`;
+  }
+  throw new Error(`Expected an image repository without tag, got ${JSON.stringify(raw)}`);
+}
+
 function resolveBuilds() {
   const image = input('image').trim();
   const buildsInput = input('builds').trim();
@@ -64,7 +82,7 @@ function resolveBuilds() {
         throw new Error('Each builds entry must be an object');
       }
       return {
-        image: definition.image,
+        image: resolveImageName(definition.image),
         dockerfile: definition.dockerfile ?? 'Dockerfile',
         context: definition.context ?? '.',
         target: definition.target,
@@ -72,7 +90,7 @@ function resolveBuilds() {
     });
   } else if (image) {
     builds = [{
-      image,
+      image: resolveImageName(image),
       dockerfile: nonEmptyInput('dockerfile', 'Dockerfile'),
       context: nonEmptyInput('context', '.'),
       target: input('target').trim() || undefined,
@@ -83,9 +101,6 @@ function resolveBuilds() {
 
   const seen = new Set();
   for (const build of builds) {
-    if (typeof build.image !== 'string' || !IMAGE_PATTERN.test(build.image)) {
-      throw new Error(`Expected an image repository without tag, got ${JSON.stringify(build.image)}`);
-    }
     validatePath(build.dockerfile, `Dockerfile for ${build.image}`);
     validatePath(build.context, `Context for ${build.image}`);
     if (build.target !== undefined && (typeof build.target !== 'string' || /[\0\r\n]/.test(build.target))) {

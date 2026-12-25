@@ -1,0 +1,36 @@
+name: Configure build and registry
+description: Verify the injected BuildKit worker and export BuildKit and registry environment for build, push and promote actions.
+inputs:
+  address:
+    description: Remote tcp://host:port BuildKit address. Defaults to the injected BUILDKIT_HOST environment variable.
+    required: false
+    default: ''
+  tls_dir:
+    description: Directory containing the BuildKit client certificates.
+    default: /etc/buildkit
+  registry:
+    description: Registry host. Defaults to the Forgejo server host.
+    required: false
+    default: ''
+  username:
+    description: Registry username.
+    required: true
+  token:
+    description: Registry password or token.
+    required: true
+outputs:
+  buildkit_host:
+    description: BuildKit address.
+  buildkit_tls_dir:
+    description: BuildKit TLS directory.
+  registry:
+    description: Registry host and lowercased owner for short image names.
+  registry_host:
+    description: Registry host for credentials.
+  registry_owner:
+    description: Lowercased registry username.
+  docker_config:
+    description: Directory holding the generated Docker config.
+runs:
+  using: node20
+  main: index.cjs

@@ -33,12 +33,34 @@ The job image includes Bash, Git, curl, Node.js 24, `buildctl`, `crane` 0.22.1 a
 ## Release actions
 
 Pin a commit of this repository in Forgejo workflows to use
-[`actions/buildkit-connect`](actions/buildkit-connect/action.yml),
-[`actions/registry-login`](actions/registry-login/action.yml),
-[`actions/build-and-push`](actions/build-and-push/action.yml), and
-[`actions/promote`](actions/promote/action.yml). They use the job image's
-`buildctl` and `crane`; supply the BuildKit connection and registry credentials
-from the consuming workflow. Run `node --test actions/release.test.cjs` locally.
+[`actions/configure`](actions/configure/action.yml),
+[`actions/build-and-push`](actions/build-and-push/action.yml),
+[`actions/promote`](actions/promote/action.yml),
+[`actions/buildkit-output`](actions/buildkit-output/action.yml), and
+[`actions/helm-upload`](actions/helm-upload/action.yml).
+
+`configure` verifies the injected BuildKit worker and exports `BUILDKIT_HOST`,
+`BUILDKIT_TLS_DIR`, `DOCKER_CONFIG`, `REGISTRY_HOST`, `REGISTRY_OWNER`, and
+`REGISTRY` for later steps. The build, promote, local-output, and chart-upload
+actions pick those variables up automatically; image inputs may be short names
+resolved against `REGISTRY`. Later steps need no environment variables:
+
+```yaml
+- uses: https://forgejo.example.com/owner/forgejo-krunner/actions/configure@<commit>
+  with:
+    username: ${{ secrets.REGISTRY_USER }}
+    token: ${{ secrets.REGISTRY_TOKEN }}
+- uses: https://forgejo.example.com/owner/forgejo-krunner/actions/build-and-push@<commit>
+  with:
+    builds: '[{"image":"app","dockerfile":"build/app.Dockerfile"}]'
+- uses: https://forgejo.example.com/owner/forgejo-krunner/actions/promote@<commit>
+  with:
+    images: '["app"]'
+    source_tag: ${{ github.sha }}
+    token: ${{ github.token }}
+```
+
+Run `node --test actions/release.test.cjs` locally.
 
 ## Install
 

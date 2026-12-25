@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { test } = require('node:test');
@@ -43,7 +43,7 @@ if (bin === 'buildctl') {
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'kolibri-release-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  for (const command of ['buildctl', 'git', 'crane']) {
+  for (const command of ['buildctl', 'git', 'crane', 'curl']) {
     const path = join(dir, command);
     writeFileSync(path, executable);
     chmodSync(path, 0o700);
@@ -78,6 +78,7 @@ function fixture(t) {
     INPUT_TOKEN: 'test-token',
   };
   return {
+    dir,
     run: (action, overrides = {}) => spawnSync(process.execPath, [join(__dirname, action, 'index.cjs')], {
       env: { ...env, ...overrides }, encoding: 'utf8',
     }),
@@ -107,28 +108,85 @@ function stripMetadata(args) {
   return [...args.slice(0, index), ...args.slice(index + 2)];
 }
 
-test('connect uses the TLS worker check before exposing the connection', t => {
+function envMap(text) {
+  return Object.fromEntries(text.trim().split('\n').map(line => {
+    const index = line.indexOf('=');
+    return [line.slice(0, index), line.slice(index + 1)];
+  }));
+}
+
+test('configure verifies BuildKit and exports BuildKit and registry environment', t => {
   const f = fixture(t);
-  assert.notEqual(f.run('buildkit-connect', { FAIL: 'debug' }).status, 0);
-  assert.equal(f.env(), '');
-  const result = f.run('buildkit-connect');
+  const result = f.run('configure', {
+    INPUT_ADDRESS: '',
+    INPUT_TLS_DIR: '',
+    INPUT_REGISTRY: '',
+    INPUT_USERNAME: 'Robot',
+    INPUT_TOKEN: 's3cret',
+  });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(f.commands().at(-1), [
-    'buildctl', '--addr', 'tcp://buildkit.test:1234', '--tlsdir', '/tls', 'debug', 'workers',
+  assert.deepEqual(f.commands(), [
+    ['buildctl', '--addr', 'tcp://buildkit.test:1234', '--tlsdir', '/etc/buildkit', 'debug', 'workers'],
   ]);
-  assert.equal(f.env(), 'BUILDKIT_HOST=tcp://buildkit.test:1234\nBUILDKIT_TLS_DIR=/tls\n');
+  const env = envMap(f.env());
+  assert.equal(env.BUILDKIT_HOST, 'tcp://buildkit.test:1234');
+  assert.equal(env.BUILDKIT_TLS_DIR, '/etc/buildkit');
+  assert.equal(env.REGISTRY_HOST, 'forgejo.test');
+  assert.equal(env.REGISTRY_OWNER, 'robot');
+  assert.equal(env.REGISTRY, 'forgejo.test/robot');
+  assert.match(env.DOCKER_CONFIG, /krunner-registry-/);
+  const config = JSON.parse(readFileSync(join(env.DOCKER_CONFIG, 'config.json'), 'utf8'));
+  assert.deepEqual(config, {
+    auths: { 'forgejo.test': { auth: Buffer.from('Robot:s3cret').toString('base64') } },
+  });
+  const outputs = envMap(f.output());
+  assert.equal(outputs.buildkit_host, 'tcp://buildkit.test:1234');
+  assert.equal(outputs.buildkit_tls_dir, '/etc/buildkit');
+  assert.equal(outputs.registry, 'forgejo.test/robot');
+  assert.equal(outputs.docker_config, env.DOCKER_CONFIG);
+  rmSync(env.DOCKER_CONFIG, { recursive: true, force: true });
 });
 
-test('connect falls back to the injected BUILDKIT_HOST and still rejects a missing address', t => {
+test('configure accepts an explicit address, TLS directory and registry host', t => {
   const f = fixture(t);
-  assert.notEqual(f.run('buildkit-connect', { INPUT_ADDRESS: '', BUILDKIT_HOST: '' }).status, 0);
-  assert.equal(f.env(), '');
-  const result = f.run('buildkit-connect', { INPUT_ADDRESS: '' });
+  const result = f.run('configure', {
+    INPUT_ADDRESS: 'tcp://other.test:9999',
+    INPUT_TLS_DIR: '/custom/tls',
+    INPUT_REGISTRY: 'registry.other.test',
+    INPUT_USERNAME: 'bot',
+    INPUT_TOKEN: 'token',
+  });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(f.commands().at(-1), [
-    'buildctl', '--addr', 'tcp://buildkit.test:1234', '--tlsdir', '/tls', 'debug', 'workers',
+  assert.deepEqual(f.commands(), [
+    ['buildctl', '--addr', 'tcp://other.test:9999', '--tlsdir', '/custom/tls', 'debug', 'workers'],
   ]);
-  assert.equal(f.env(), 'BUILDKIT_HOST=tcp://buildkit.test:1234\nBUILDKIT_TLS_DIR=/tls\n');
+  const env = envMap(f.env());
+  assert.equal(env.REGISTRY, 'registry.other.test/bot');
+  assert.equal(env.REGISTRY_HOST, 'registry.other.test');
+  rmSync(env.DOCKER_CONFIG, { recursive: true, force: true });
+});
+
+test('configure rejects missing BuildKit, missing credentials and failed workers', t => {
+  const missingAddress = fixture(t);
+  const badAddress = missingAddress.run('configure', {
+    BUILDKIT_HOST: '', INPUT_ADDRESS: '', INPUT_USERNAME: 'robot', INPUT_TOKEN: 's3cret',
+  });
+  assert.notEqual(badAddress.status, 0);
+  assert.match(badAddress.stderr, /BuildKit/);
+  assert.equal(missingAddress.env(), '');
+
+  const missingToken = fixture(t);
+  const noToken = missingToken.run('configure', { INPUT_USERNAME: 'robot', INPUT_TOKEN: '' });
+  assert.notEqual(noToken.status, 0);
+  assert.match(noToken.stderr, /token/);
+  assert.deepEqual(missingToken.commands(), []);
+
+  const failedWorker = fixture(t);
+  const failed = failedWorker.run('configure', {
+    FAIL: 'debug', INPUT_USERNAME: 'robot', INPUT_TOKEN: 's3cret',
+  });
+  assert.notEqual(failed.status, 0);
+  assert.equal(failedWorker.env(), '');
 });
 
 test('single image uses defaults, injected BuildKit, and temporary registry auth', t => {
@@ -260,42 +318,89 @@ test('promotion preflights every digest, rechecks branch head, and tags by diges
   assert.equal(f.output(), 'promoted=true\n');
 });
 
-test('registry login writes temporary Docker credentials and namespace outputs', t => {
+test('build-and-push resolves short image names through REGISTRY and configured credentials', t => {
   const f = fixture(t);
-  const result = f.run('registry-login', {
-    INPUT_USERNAME: 'Robot',
-    INPUT_TOKEN: 's3cret',
-    INPUT_REGISTRY: '',
+  const result = f.run('build-and-push', {
+    INPUT_BUILDS: '',
+    INPUT_IMAGE: 'app',
+    INPUT_DOCKERFILE: 'build/app.Dockerfile',
+    REGISTRY: 'registry.test/team',
+    DOCKER_CONFIG: '/tmp/configured-docker',
   });
   assert.equal(result.status, 0, result.stderr);
-  const lines = f.output().trim().split('\n').map(line => line.split('='));
-  const outputs = Object.fromEntries(lines);
-  assert.equal(outputs.registry_host, 'forgejo.test');
-  assert.equal(outputs.registry_owner, 'robot');
-  assert.equal(outputs.registry, 'forgejo.test/robot');
-  assert.match(outputs.docker_config, /krunner-registry-/);
-  const config = JSON.parse(readFileSync(join(outputs.docker_config, 'config.json'), 'utf8'));
-  assert.deepEqual(config, {
-    auths: { 'forgejo.test': { auth: Buffer.from('Robot:s3cret').toString('base64') } },
+  const build = stripMetadata(f.commands()[1]);
+  assert.ok(build.includes(`type=image,name=registry.test/team/app:${sha},push=true`));
+  assert.equal(f.output(), expectedOutput(['registry.test/team/app']));
+  assert.ok(f.meta().every(entry => entry.dockerConfig === '/tmp/configured-docker'));
+
+  const missing = fixture(t);
+  const missingResult = missing.run('build-and-push', {
+    INPUT_BUILDS: '', INPUT_IMAGE: 'app', REGISTRY: '',
   });
-  assert.equal(f.env(), `DOCKER_CONFIG=${outputs.docker_config}\n`);
-  rmSync(outputs.docker_config, { recursive: true, force: true });
+  assert.notEqual(missingResult.status, 0);
+  assert.match(missingResult.stderr, /REGISTRY/);
 });
 
-test('registry login requires credentials and validates the host', t => {
-  const missing = fixture(t);
-  const missingResult = missing.run('registry-login', { INPUT_USERNAME: 'robot', INPUT_TOKEN: '' });
-  assert.notEqual(missingResult.status, 0);
-  assert.match(missingResult.stderr, /token/);
-
-  const badHost = fixture(t);
-  const badHostResult = badHost.run('registry-login', {
-    INPUT_USERNAME: 'robot',
-    INPUT_TOKEN: 's3cret',
-    INPUT_REGISTRY: 'https://registry.test/path',
+test('promotion resolves short names through REGISTRY', t => {
+  const f = fixture(t);
+  const result = f.run('promote', {
+    REGISTRY: 'registry.test/team',
+    INPUT_IMAGES: JSON.stringify(['bot', 'shell']),
   });
-  assert.notEqual(badHostResult.status, 0);
-  assert.match(badHostResult.stderr, /registry host/);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.commands().slice(-2), [
+    ['crane', 'tag', `registry.test/team/bot@${digest}`, 'latest'],
+    ['crane', 'tag', `registry.test/team/shell@${digest}`, 'latest'],
+  ]);
+});
+
+test('buildkit-output builds a Dockerfile into a local directory', t => {
+  const f = fixture(t);
+  const output = join(f.dir, 'out');
+  const result = f.run('buildkit-output', {
+    INPUT_DOCKERFILE: 'build/chart.Dockerfile',
+    INPUT_CONTEXT: '.',
+    INPUT_OUTPUT: output,
+    INPUT_TARGET: 'package',
+    INPUT_BUILD_ARGS: 'VERSION=1.2.3\nREVISION=abc',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.commands(), [
+    ['buildctl', '--addr', 'tcp://buildkit.test:1234', '--tlsdir', '/tls', 'debug', 'workers'],
+    ['buildctl', '--addr', 'tcp://buildkit.test:1234', '--tlsdir', '/tls', 'build', '--progress=plain',
+      '--frontend', 'dockerfile.v0', '--local', 'context=.', '--local', 'dockerfile=build',
+      '--opt', 'filename=chart.Dockerfile', '--output', `type=local,dest=${output}`,
+      '--opt', 'target=package', '--opt', 'build-arg:VERSION=1.2.3', '--opt', 'build-arg:REVISION=abc'],
+  ]);
+  assert.equal(existsSync(output), true);
+});
+
+test('helm-upload posts the chart with configured registry credentials', t => {
+  const f = fixture(t);
+  const configDir = join(f.dir, 'docker');
+  mkdirSync(configDir, { recursive: true });
+  const auth = Buffer.from('robot:s3cret').toString('base64');
+  writeFileSync(join(configDir, 'config.json'), JSON.stringify({ auths: { 'forgejo.test': { auth } } }));
+  const chart = join(f.dir, 'tihod-staging-0.2.7.tgz');
+  writeFileSync(chart, 'chart');
+  const result = f.run('helm-upload', {
+    INPUT_CHART: chart,
+    DOCKER_CONFIG: configDir,
+    REGISTRY_HOST: 'forgejo.test',
+    REGISTRY_OWNER: 'robot',
+    GITHUB_SERVER_URL: 'https://forgejo.test',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.commands(), [
+    ['curl', '-fsS', '--header', `Authorization: Basic ${auth}`, '--form', `chart=@${chart}`,
+      'https://forgejo.test/api/packages/robot/helm/api/charts'],
+  ]);
+
+  const unconfigured = fixture(t);
+  const missing = unconfigured.run('helm-upload', { INPUT_CHART: chart });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /configure/);
+  assert.deepEqual(unconfigured.commands(), []);
 });
 
 for (const reason of ['STALE', 'ADVANCED', 'MISSING']) {

@@ -1,0 +1,21 @@
+name: Build a Dockerfile to a local directory
+description: Build a Dockerfile with the configured BuildKit worker and export local output to a directory.
+inputs:
+  dockerfile:
+    description: Dockerfile path.
+    default: Dockerfile
+  context:
+    description: Build context.
+    default: .
+  output:
+    description: Destination directory for the local output.
+    required: true
+  target:
+    description: Optional target stage.
+    default: ''
+  build_args:
+    description: Build arguments as KEY=VALUE lines, or a JSON object of names to values.
+    default: ''
+runs:
+  using: node20
+  main: index.cjs

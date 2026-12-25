@@ -12,23 +12,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare registry settings
-        shell: bash
-        env:
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-        run: |
-          set -euo pipefail
-          [[ ${BUILDKIT_HOST:?} == tcp://* && $FORGEJO_SERVER_URL == https://* ]]
-          registry=${FORGEJO_SERVER_URL#https://}
-          registry=${registry%%/*}
-          owner=${REGISTRY_USER:?}
-          owner=${owner,,}
-          {
-            echo "REGISTRY_HOST=$registry"
-            echo "REGISTRY_OWNER=$owner"
-            echo "PLUGIN_IMAGE_NAME=$registry/$owner/forgejo-krunner"
-            echo "JOB_IMAGE_NAME=$registry/$owner/ci-ubuntu"
-          } >> "$GITHUB_ENV"
+      - name: Configure build and registry
+        uses: ./actions/configure
+        with:
+          username: ${{ secrets.REGISTRY_USER }}
+          token: ${{ secrets.REGISTRY_TOKEN }}
 
       - name: Build and push runner images
         id: images
@@ -37,33 +25,22 @@ jobs:
           tag: ${{ github.sha }}
           builds: |
             [
-              {"image":"${{ env.PLUGIN_IMAGE_NAME }}","dockerfile":"build/plugin.Dockerfile"},
-              {"image":"${{ env.JOB_IMAGE_NAME }}","dockerfile":"build/ubuntu.Dockerfile"}
+              {"image":"forgejo-krunner","dockerfile":"build/plugin.Dockerfile"},
+              {"image":"ci-ubuntu","dockerfile":"build/ubuntu.Dockerfile"}
             ]
-          registry_username: ${{ secrets.REGISTRY_USER }}
-          registry_token: ${{ secrets.REGISTRY_TOKEN }}
 
       - name: Package and publish the Helm chart
         shell: bash
         env:
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
           IMAGE_REFS: ${{ steps.images.outputs.refs }}
         run: |
-          set +x
           set -euo pipefail
-          umask 077
-          plugin_image=$(node -e 'console.log(JSON.parse(process.argv[1])[process.argv[2]])' "$IMAGE_REFS" "$PLUGIN_IMAGE_NAME")
-          job_image=$(node -e 'console.log(JSON.parse(process.argv[1])[process.argv[2]])' "$IMAGE_REFS" "$JOB_IMAGE_NAME")
+          plugin_repo="$REGISTRY/forgejo-krunner"
+          job_repo="$REGISTRY/ci-ubuntu"
+          plugin_image=$(node -e 'console.log(JSON.parse(process.argv[1])[process.argv[2]])' "$IMAGE_REFS" "$plugin_repo")
+          job_image=$(node -e 'console.log(JSON.parse(process.argv[1])[process.argv[2]])' "$IMAGE_REFS" "$job_repo")
           [[ $plugin_image =~ ^.+@sha256:[0-9a-f]{64}$ ]]
           [[ $job_image =~ ^.+@sha256:[0-9a-f]{64}$ ]]
-
-          DOCKER_CONFIG=$(mktemp -d /tmp/krunner.XXXXXXXXXX)
-          export DOCKER_CONFIG
-          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 -w0)
-          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REGISTRY_HOST" "$auth" > "$DOCKER_CONFIG/config.json"
-          unset auth
 
           version="0.0.0-sha.$FORGEJO_SHA"
           if [[ $FORGEJO_REF =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
