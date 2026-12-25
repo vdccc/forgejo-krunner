@@ -1,18 +1,43 @@
 name: Build and push images
-description: Build Dockerfiles in parallel and push immutable release tags through BuildKit.
+description: Build Docker images with the runner's BuildKit worker, authenticate to the registry, and push immutable tags.
 inputs:
-  builds:
-    description: JSON array of objects with image, dockerfile, and optional context and target.
-    required: true
+  image:
+    description: Image repository without tag, for example registry.example.org/team/app. Use this for one image.
+    required: false
+  dockerfile:
+    description: Dockerfile path for the single image.
+    default: Dockerfile
+  context:
+    description: Build context for the single image.
+    default: .
+  target:
+    description: Optional target stage for the single image Dockerfile.
+    default: ''
   tag:
-    description: Tag to push. All images receive the same tag.
-    required: true
+    description: Tag pushed for every image. Defaults to the commit SHA.
+    default: ''
+  builds:
+    description: JSON array of {image, dockerfile, context, target} to build multiple images in parallel.
+    default: ''
   build_args:
-    description: Optional JSON object of Dockerfile build argument names and string values.
-    default: '{}'
+    description: Build arguments as KEY=VALUE lines, or a JSON object of names to values.
+    default: ''
+  registry:
+    description: Registry host for credentials. Derived from the image when empty.
+    default: ''
+  registry_username:
+    description: Registry username used to push images. Must be paired with registry_token.
+    default: ''
+  registry_token:
+    description: Registry password or token used to push images. Must be paired with registry_username.
+    default: ''
 outputs:
   images:
-    description: JSON array of successfully pushed image names without tags.
+    description: JSON array of built image names without tags.
+  digests:
+    description: JSON object mapping each image name to its pushed sha256 digest.
+  refs:
+    description: JSON object mapping each image name to its immutable image@sha256 digest reference.
 runs:
   using: node20
   main: index.cjs

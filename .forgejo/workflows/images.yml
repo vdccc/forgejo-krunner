@@ -12,53 +12,58 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build and publish both images and the OCI chart
+      - name: Prepare registry settings
         shell: bash
         env:
-          BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+        run: |
+          set -euo pipefail
+          [[ ${BUILDKIT_HOST:?} == tcp://* && $FORGEJO_SERVER_URL == https://* ]]
+          registry=${FORGEJO_SERVER_URL#https://}
+          registry=${registry%%/*}
+          owner=${REGISTRY_USER:?}
+          owner=${owner,,}
+          {
+            echo "REGISTRY_HOST=$registry"
+            echo "REGISTRY_OWNER=$owner"
+            echo "PLUGIN_IMAGE_NAME=$registry/$owner/forgejo-krunner"
+            echo "JOB_IMAGE_NAME=$registry/$owner/ci-ubuntu"
+          } >> "$GITHUB_ENV"
+
+      - name: Build and push runner images
+        id: images
+        uses: ./actions/build-and-push
+        with:
+          tag: ${{ github.sha }}
+          builds: |
+            [
+              {"image":"${{ env.PLUGIN_IMAGE_NAME }}","dockerfile":"build/plugin.Dockerfile"},
+              {"image":"${{ env.JOB_IMAGE_NAME }}","dockerfile":"build/ubuntu.Dockerfile"}
+            ]
+          registry_username: ${{ secrets.REGISTRY_USER }}
+          registry_token: ${{ secrets.REGISTRY_TOKEN }}
+
+      - name: Package and publish the Helm chart
+        shell: bash
+        env:
           REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          IMAGE_REFS: ${{ steps.images.outputs.refs }}
         run: |
           set +x
           set -euo pipefail
           umask 077
-          [[ ${BUILDKIT_HOST:?} == tcp://* && $FORGEJO_SERVER_URL == https://* ]]
-          registry=${FORGEJO_SERVER_URL#https://}
-          registry=${registry%%/*}
-          owner=${REGISTRY_USER,,}
+          plugin_image=$(node -e 'console.log(JSON.parse(process.argv[1])[process.argv[2]])' "$IMAGE_REFS" "$PLUGIN_IMAGE_NAME")
+          job_image=$(node -e 'console.log(JSON.parse(process.argv[1])[process.argv[2]])' "$IMAGE_REFS" "$JOB_IMAGE_NAME")
+          [[ $plugin_image =~ ^.+@sha256:[0-9a-f]{64}$ ]]
+          [[ $job_image =~ ^.+@sha256:[0-9a-f]{64}$ ]]
 
           DOCKER_CONFIG=$(mktemp -d /tmp/krunner.XXXXXXXXXX)
           export DOCKER_CONFIG
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          auth=$(printf '%s:%s' "${REGISTRY_USER:?}" "${REGISTRY_TOKEN:?}" | base64 -w0)
-          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$registry" "$auth" > "$DOCKER_CONFIG/config.json"
-          unset auth REGISTRY_USER REGISTRY_TOKEN
-
-          cd "$DOCKER_CONFIG"
-          node -e '
-            fetch("https://get.helm.sh/helm-v3.20.2-linux-amd64.tar.gz").then(async response => {
-              if (!response.ok) throw Error(response.statusText)
-              await require("fs/promises").writeFile("helm.tar.gz", response.body)
-            })'
-          echo '258e830a9e613c8a7a302d6059b4bb3b9758f2f3e1bb8ea0d707ce10a9a72fea  helm.tar.gz' | sha256sum -c -
-          tar -xzf helm.tar.gz --strip-components=1 linux-amd64/helm
-          cd - >/dev/null
-          export PATH="$DOCKER_CONFIG:$PATH" HELM_REGISTRY_CONFIG="$DOCKER_CONFIG/config.json"
-
-          publish() {
-            local image="$registry/$owner/$2" digest
-            buildctl --addr "$BUILDKIT_HOST" --tlsdir /etc/buildkit build \
-              --frontend dockerfile.v0 --local context=. --local dockerfile=build \
-              --opt "filename=$1.Dockerfile" --output "type=image,name=$image:$FORGEJO_SHA,push=true" \
-              --metadata-file "$DOCKER_CONFIG/image.json"
-            digest=$(node -p 'require(process.argv[1])["containerimage.digest"]' "$DOCKER_CONFIG/image.json")
-            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
-            printf -v "$3" '%s@%s' "$image" "$digest"
-            printf '%s@%s\n' "$image" "$digest"
-          }
-
-          publish plugin forgejo-krunner plugin_image
-          publish ubuntu ci-ubuntu job_image
+          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 -w0)
+          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REGISTRY_HOST" "$auth" > "$DOCKER_CONFIG/config.json"
+          unset auth
 
           version="0.0.0-sha.$FORGEJO_SHA"
           if [[ $FORGEJO_REF =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
@@ -71,11 +76,16 @@ jobs:
           flags=(
             -n krunner
             --set-string forgejoURL=https://forgejo.example.org
-            --set-string runnerUUID=00000000-0000-4000-8000-000000000001
+            --set-string forgejoScope=repo:example/example
+            --set-string pluginImage="$plugin_image"
+            --set-string jobImage="$job_image"
           )
           helm lint chart "${flags[@]}"
           helm package chart --version "$version" --app-version "$FORGEJO_SHA"
           archive="forgejo-krunner-$version.tgz"
+          helm template krunner "$archive" "${flags[@]}" --kube-version 1.33.0 >/dev/null
           helm template krunner "$archive" "${flags[@]}" --kube-version 1.33.0 \
-            --set buildkit.enabled=true,buildkit.certManager.enabled=true >/dev/null
-          helm push "$archive" "oci://$registry/$owner/charts"
+            --set defaultBuildkitPool.enabled=true >/dev/null
+          helm template krunner "$archive" "${flags[@]}" --kube-version 1.33.0 \
+            --set defaultPool.buildkitPool=default,defaultBuildkitPool.enabled=true >/dev/null
+          HELM_REGISTRY_CONFIG="$DOCKER_CONFIG/config.json" helm push "$archive" "oci://$REGISTRY_HOST/$REGISTRY_OWNER/charts"

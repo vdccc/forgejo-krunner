@@ -29,11 +29,15 @@ func resources(cpu, memory, disk string) v1.ResourceList {
 	}
 }
 
-func ubuntu(image string) v1.Container {
+func ubuntu(image, buildkitHost string) v1.Container {
+	env := []v1.EnvVar{{Name: "HOME", Value: home}, {Name: "PATH", Value: searchPath}}
+	if buildkitHost != "" {
+		env = append(env, v1.EnvVar{Name: "BUILDKIT_HOST", Value: buildkitHost})
+	}
 	return v1.Container{
 		Name: containerName, Image: image,
 		Command: []string{"/bin/sh", "-ec", `mkdir -p /shared/home /shared/toolcache /shared/workdir /shared/act; exec sleep infinity`},
-		Env:     []v1.EnvVar{{Name: "HOME", Value: home}, {Name: "PATH", Value: searchPath}},
+		Env:     env,
 		SecurityContext: &v1.SecurityContext{
 			AllowPrivilegeEscalation: new(false), ReadOnlyRootFilesystem: new(true),
 			Capabilities: &v1.Capabilities{Drop: []v1.Capability{"ALL"}},
@@ -58,11 +62,21 @@ func volume(name, size string) v1.Volume {
 	}
 }
 
-func pod(image string, lifetime time.Duration) *v1.Pod {
+func pod(image string, lifetime time.Duration, buildkitHost, builderID, runnerID string) *v1.Pod {
+	labels := map[string]string{
+		ownerLabel:                 owner,
+		"krunner.forgejo.org/role": "job",
+	}
+	if builderID != "" {
+		labels["krunner.forgejo.org/builder"] = builderID
+	}
+	if runnerID != "" {
+		labels["krunner.forgejo.org/runner"] = runnerID
+	}
 	return &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:   "ci-" + strings.ToLower(rand.Text()),
-			Labels: map[string]string{ownerLabel: owner},
+			Labels: labels,
 		},
 		Spec: v1.PodSpec{
 			RestartPolicy:                v1.RestartPolicyNever,
@@ -76,7 +90,7 @@ func pod(image string, lifetime time.Duration) *v1.Pod {
 				RunAsGroup: new(int64(1000)), FSGroup: new(int64(1000)),
 				SeccompProfile: &v1.SeccompProfile{Type: v1.SeccompProfileTypeRuntimeDefault},
 			},
-			Containers: []v1.Container{ubuntu(image)},
+			Containers: []v1.Container{ubuntu(image, buildkitHost)},
 			Volumes:    []v1.Volume{volume("shared", "1Gi"), volume("tmp", "256Mi")},
 		},
 	}

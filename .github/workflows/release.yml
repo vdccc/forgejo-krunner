@@ -48,14 +48,18 @@ jobs:
           flags=(
             -n krunner
             --set-string forgejoURL=https://forgejo.example.org
-            --set-string runnerUUID=00000000-0000-4000-8000-000000000001
+            --set-string forgejoScope=repo:example/example
+            --set-string pluginImage="$PLUGIN_IMAGE"
+            --set-string jobImage="$JOB_IMAGE"
           )
           helm lint examples "${flags[@]}"
           helm package examples --version "$version" --app-version "$GITHUB_REF_NAME"
           mv "forgejo-krunner-$version.tgz" forgejo-krunner.tgz
-          helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 --set buildkit.enabled=true >/dev/null
+          helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 >/dev/null
           helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 \
-            --set buildkit.enabled=true,buildkit.certManager.enabled=true >/dev/null
+            --set defaultBuildkitPool.enabled=true >/dev/null
+          helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 \
+            --set defaultPool.buildkitPool=default,defaultBuildkitPool.enabled=true >/dev/null
 
       - name: Publish OCI chart
         env:

@@ -1,0 +1,29 @@
+{{- if .Values.defaultPool.enabled }}
+apiVersion: krunner.forgejo.org/v1alpha1
+kind: RunnerPool
+metadata:
+  name: {{ .Values.defaultPool.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  label: {{ .Values.defaultPool.label | quote }}
+  image: {{ required "Set jobImage when defaultPool is enabled" .Values.jobImage | quote }}
+  maxConcurrent: {{ .Values.defaultPool.maxConcurrent }}
+  {{- with .Values.defaultPool.buildkitPool }}
+  buildkitPool: {{ . | quote }}
+  {{- end }}
+{{- end }}
+{{- if .Values.defaultBuildkitPool.enabled }}
+---
+apiVersion: krunner.forgejo.org/v1alpha1
+kind: BuildKitPool
+metadata:
+  name: {{ .Values.defaultBuildkitPool.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  shards: {{ .Values.defaultBuildkitPool.shards }}
+  slotsPerShard: {{ .Values.defaultBuildkitPool.slotsPerShard }}
+  storageSize: {{ .Values.defaultBuildkitPool.storageSize | quote }}
+  {{- with .Values.defaultBuildkitPool.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}

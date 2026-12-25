@@ -3,14 +3,18 @@ WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY go.mod go.sum ./
 COPY cmd/forgejo-krunner/ ./cmd/forgejo-krunner/
+COPY cmd/forgejo-krunner-controller/ ./cmd/forgejo-krunner-controller/
 COPY internal/ ./internal/
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /forgejo-krunner ./cmd/forgejo-krunner
 RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /forgejo-krunner-controller ./cmd/forgejo-krunner-controller
+RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build <<'EOF'
 set -eu
-go list -mod=readonly -deps -f '{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}' ./cmd/forgejo-krunner > /tmp/modules
+go list -mod=readonly -deps -f '{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}' ./cmd/forgejo-krunner ./cmd/forgejo-krunner-controller > /tmp/modules
 sort -u -o /tmp/modules /tmp/modules
 mkdir /licenses
 cd /go/pkg/mod
@@ -25,6 +29,7 @@ EOF
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /forgejo-krunner /usr/local/bin/forgejo-krunner
+COPY --from=build /forgejo-krunner-controller /usr/local/bin/forgejo-krunner-controller
 COPY LICENSE THIRD_PARTY.md /usr/share/licenses/forgejo-krunner/
 COPY --from=build /usr/local/go/LICENSE /usr/share/licenses/forgejo-krunner/LICENSE.go
 COPY --from=build /licenses/ /usr/share/licenses/forgejo-krunner/modules/

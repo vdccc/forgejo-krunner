@@ -22,12 +22,15 @@ import (
 // Stand in for the cluster only. Use Kubernetes' real server-side exec protocol
 // and mount a fresh directory at /shared for the real job binary.
 type cluster struct {
-	t            *testing.T
-	helper, root string
-	clientSecret string
-	removed      chan struct{}
-	mu           sync.Mutex
-	pod          *v1.Pod
+	t               *testing.T
+	helper, root    string
+	clientSecret    string
+	expectedBuilder string
+	expectedRunner  string
+	expectedHost    string
+	removed         chan struct{}
+	mu              sync.Mutex
+	pod             *v1.Pod
 }
 
 func (k *cluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -75,12 +78,45 @@ func (k *cluster) create(w http.ResponseWriter, r *http.Request, enc *json.Encod
 	if k.pod != nil || p.Spec.AutomountServiceAccountToken == nil || *p.Spec.AutomountServiceAccountToken {
 		k.t.Error("multiple environments or build Pod with cluster credentials")
 	}
+	if p.Labels["krunner.forgejo.org/role"] != "job" {
+		k.t.Errorf("missing job role label: %v", p.Labels)
+	}
+	k.checkOptionalLabel(p.Labels, "krunner.forgejo.org/builder", k.expectedBuilder)
+	k.checkOptionalLabel(p.Labels, "krunner.forgejo.org/runner", k.expectedRunner)
+	k.checkBuildkitHost(p.Spec.Containers[0].Env)
 	k.checkClientCredentials(p.Spec)
 	p.UID = "attempt-1"
 	p.Status.Phase = v1.PodRunning
 	p.Status.ContainerStatuses = []v1.ContainerStatus{{Name: "main", Ready: true}}
 	k.pod = &p
 	_ = enc.Encode(k.pod)
+}
+
+func (k *cluster) checkOptionalLabel(labels map[string]string, key, want string) {
+	got, ok := labels[key]
+	if want == "" && ok {
+		k.t.Errorf("unexpected label %s=%s", key, got)
+	}
+	if want != "" && got != want {
+		k.t.Errorf("label %s = %q, want %q", key, got, want)
+	}
+}
+
+func (k *cluster) checkBuildkitHost(env []v1.EnvVar) {
+	for _, e := range env {
+		if e.Name != "BUILDKIT_HOST" {
+			continue
+		}
+		if k.expectedHost == "" {
+			k.t.Errorf("unexpected BUILDKIT_HOST=%q", e.Value)
+		} else if e.Value != k.expectedHost {
+			k.t.Errorf("BUILDKIT_HOST = %q, want %q", e.Value, k.expectedHost)
+		}
+		return
+	}
+	if k.expectedHost != "" {
+		k.t.Errorf("missing BUILDKIT_HOST=%q", k.expectedHost)
+	}
 }
 
 func (k *cluster) checkClientCredentials(spec v1.PodSpec) {

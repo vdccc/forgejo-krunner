@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"runtime"
 	"strings"
@@ -24,6 +25,10 @@ import (
 )
 
 // The Pod is the environment record. A restarted plugin can still remove it.
+type Options struct {
+	Namespace, Image, BuildkitSecret, BuildkitHost, BuilderID, RunnerID string
+}
+
 type backend struct {
 	pb.UnimplementedBackendPluginServer
 	pods             core.PodInterface
@@ -31,16 +36,29 @@ type backend struct {
 	config           *rest.Config
 	namespace, image string
 	buildkitSecret   string
+	buildkitHost     string
+	builderID        string
+	runnerID         string
 }
 
-func New(ctx context.Context, config *rest.Config, namespace, image, buildkitSecret string) (*grpc.Server, error) {
+func New(ctx context.Context, config *rest.Config, opts Options) (*grpc.Server, error) {
+	builderFields := 0
+	for _, value := range []string{opts.BuildkitHost, opts.BuilderID, opts.BuildkitSecret} {
+		if value != "" {
+			builderFields++
+		}
+	}
+	if builderFields != 0 && builderFields != 3 {
+		return nil, fmt.Errorf("buildkit host, builder ID and client secret must be set together")
+	}
 	client, err := core.NewForConfig(config)
 	if err != nil {
 		return nil, err
 	}
 	b := &backend{
-		pods: client.Pods(namespace), rest: client.RESTClient(), config: config,
-		namespace: namespace, image: image, buildkitSecret: buildkitSecret,
+		pods: client.Pods(opts.Namespace), rest: client.RESTClient(), config: config,
+		namespace: opts.Namespace, image: opts.Image, buildkitSecret: opts.BuildkitSecret,
+		buildkitHost: opts.BuildkitHost, builderID: opts.BuilderID, runnerID: opts.RunnerID,
 	}
 	s := grpc.NewServer(grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
 		MinTime: 30 * time.Second,
@@ -67,7 +85,7 @@ func (b *backend) Create(ctx context.Context, req *pb.CreateRequest) (*pb.Create
 		ttl = maxLifetime
 	}
 
-	p := pod(b.image, ttl)
+	p := pod(b.image, ttl, b.buildkitHost, b.builderID, b.runnerID)
 	if b.buildkitSecret != "" {
 		mountBuildKitClient(&p.Spec, b.buildkitSecret)
 	}

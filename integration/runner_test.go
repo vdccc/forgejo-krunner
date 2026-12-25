@@ -79,18 +79,34 @@ func TestRunner(t *testing.T) {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build launcher: %v: %s", err, output)
 	}
-	t.Run("state and exit", func(t *testing.T) { exercise(t, helper, workflow, false, "") })
-	t.Run("trusted builder", func(t *testing.T) { exercise(t, helper, workflow, false, "ci-tls") })
-	t.Run("cancel silent command", func(t *testing.T) { exercise(t, helper, cancelWorkflow, true, "") })
+	t.Run("state and exit", func(t *testing.T) { exercise(t, helper, workflow, false, plugin.Options{}) })
+	t.Run("trusted builder", func(t *testing.T) {
+		exercise(t, helper, workflow, false, plugin.Options{
+			BuildkitHost: "tcp://buildkit.krunner.svc:1234", BuilderID: "default-0", BuildkitSecret: "ci-tls",
+		})
+	})
+	t.Run("builder binding", func(t *testing.T) {
+		exercise(t, helper, workflow, false, plugin.Options{
+			BuildkitHost: "tcp://buildkit-default-1.krunner.svc:1234", BuilderID: "default-1",
+			BuildkitSecret: "ci-tls", RunnerID: "runner-test",
+		})
+	})
+	t.Run("cancel silent command", func(t *testing.T) { exercise(t, helper, cancelWorkflow, true, plugin.Options{}) })
 }
 
-func startPlugin(t *testing.T, kube *cluster) string {
+func startPlugin(t *testing.T, kube *cluster, opts plugin.Options) string {
 	t.Helper()
+	opts.Namespace = "jobs"
+	opts.Image = "test-image"
+	kube.clientSecret = opts.BuildkitSecret
+	kube.expectedBuilder = opts.BuilderID
+	kube.expectedRunner = opts.RunnerID
+	kube.expectedHost = opts.BuildkitHost
 	api := httptest.NewServer(kube)
 	t.Cleanup(api.Close)
 	config := &rest.Config{Host: api.URL, QPS: -1}
 	config.ContentType = "application/json"
-	s, err := plugin.New(t.Context(), config, "jobs", "test-image", kube.clientSecret)
+	s, err := plugin.New(t.Context(), config, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,11 +142,10 @@ func planFor(t *testing.T, address, text string) (func(context.Context) error, *
 	return r.NewPlanExecutor(plan), plan.Stages[0].Runs[0].Job()
 }
 
-func exercise(t *testing.T, helper, text string, interrupt bool, clientSecret string) {
+func exercise(t *testing.T, helper, text string, interrupt bool, opts plugin.Options) {
 	t.Helper()
 	kube := &cluster{t: t, helper: helper, root: t.TempDir(), removed: make(chan struct{})}
-	kube.clientSecret = clientSecret
-	run, job := planFor(t, startPlugin(t, kube), text)
+	run, job := planFor(t, startPlugin(t, kube, opts), text)
 	deadline, stop := context.WithTimeout(t.Context(), 15*time.Second)
 	defer stop()
 	ctx, cancel := context.WithCancel(deadline)
