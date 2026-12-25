@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vdccc/forgejo-krunner/internal/controller"
+	"github.com/vdccc/forgejo-krunner/internal/logging"
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -32,6 +34,7 @@ func (s *stringList) Set(value string) error {
 
 func main() {
 	var pullSecrets stringList
+	logLevel := flag.String("log-level", "info", "log level: debug, info, warn or error")
 	namespace := flag.String("namespace", "krunner", "namespace for controller resources")
 	forgejoURL := flag.String("forgejo-url", "", "Forgejo base URL")
 	forgejoScope := flag.String("forgejo-scope", "", "Forgejo runner API scope: admin, user, org:<org>, repo:<owner>/<repo>")
@@ -43,6 +46,13 @@ func main() {
 	flag.Var(&pullSecrets, "image-pull-secret", "image pull secret name (repeatable)")
 	reconcileInterval := flag.Duration("reconcile-interval", 2*time.Second, "reconcile interval")
 	flag.Parse()
+
+	if err := logging.Configure(os.Stderr, *logLevel); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		flag.Usage()
+		os.Exit(2)
+	}
+	slog.Debug("log level configured", "configuredLevel", *logLevel)
 
 	if strings.TrimSpace(*namespace) == "" ||
 		strings.TrimSpace(*forgejoURL) == "" ||
@@ -113,6 +123,18 @@ func main() {
 		ImagePullSecrets: []string(pullSecrets),
 		ExtraEgress:      extraEgress,
 	})
+	slog.Debug("controller configured",
+		"namespace", *namespace,
+		"forgejoURL", baseURL,
+		"forgejoScope", *forgejoScope,
+		"pluginImage", *pluginImage,
+		"runnerImage", *runnerImage,
+		"buildkitImage", *buildkitImage,
+		"imagePullSecrets", []string(pullSecrets),
+		"extraEgressRules", len(extraEgress),
+		"reconcileInterval", *reconcileInterval,
+		"logLevel", strings.ToLower(strings.TrimSpace(*logLevel)),
+	)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -121,9 +143,13 @@ func main() {
 
 func run(ctx context.Context, ctrl *controller.Controller, interval time.Duration) {
 	reconcile := func(ctx context.Context) {
+		started := time.Now()
+		slog.Debug("reconcile cycle start")
 		if err := ctrl.ReconcileOnce(ctx); err != nil {
-			slog.Error("reconcile failed", "error", err)
+			slog.Error("reconcile failed", "error", err, "duration", time.Since(started))
+			return
 		}
+		slog.Debug("reconcile cycle complete", "duration", time.Since(started))
 	}
 	slog.Info("controller started", "interval", interval)
 	reconcile(ctx)

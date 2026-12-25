@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 
@@ -26,6 +27,7 @@ type bkPoolSpec struct {
 }
 
 func (c *Controller) reconcileBuildKitPools(ctx context.Context, pools []*BuildKitPool, runnerPools []*RunnerPool) (map[string]buildkitResult, error) {
+	slog.Debug("reconcile buildkit pools started", "buildkitPools", len(pools), "runnerPools", len(runnerPools))
 	results := make(map[string]buildkitResult, len(pools))
 	currentNames := make(map[string]bool, len(pools))
 	valid := make(map[string]bkPoolSpec, len(pools))
@@ -40,6 +42,7 @@ func (c *Controller) reconcileBuildKitPools(ctx context.Context, pools []*BuildK
 	for _, p := range sorted {
 		qty, msg := bkValidatePool(p)
 		if msg != "" {
+			slog.Debug("buildkitpool invalid", "pool", p.Name, "message", msg)
 			results[p.Name] = buildkitResult{Valid: false, Reason: ReasonInvalidSpec, Message: msg}
 			continue
 		}
@@ -54,15 +57,19 @@ func (c *Controller) reconcileBuildKitPools(ctx context.Context, pools []*BuildK
 		}
 		res := buildkitResult{Valid: true, Shards: p.Spec.Shards}
 		for index := int32(0); index < p.Spec.Shards; index++ {
+			slog.Debug("ensuring buildkit shard", "pool", p.Name, "shard", index, "name", buildkitShardName(p.Name, index))
 			if err := c.bkEnsureShard(ctx, p, index, spec.storage, &res); err != nil {
+				slog.Error("ensure buildkit shard failed", "pool", p.Name, "shard", index, "error", err)
 				errs = append(errs, err)
 			}
 		}
 		ready, err := c.bkCountReadyShards(ctx, p)
 		if err != nil {
+			slog.Error("count ready buildkit shards failed", "pool", p.Name, "error", err)
 			errs = append(errs, fmt.Errorf("count ready shards for BuildKitPool %s: %w", p.Name, err))
 		} else {
 			res.ReadyShards = ready
+			slog.Debug("counted ready buildkit shards", "pool", p.Name, "ready", ready, "shards", p.Spec.Shards)
 		}
 		results[p.Name] = res
 	}
@@ -73,17 +80,23 @@ func (c *Controller) reconcileBuildKitPools(ctx context.Context, pools []*BuildK
 		}
 		spec, ok := valid[rp.Spec.BuildKitPool]
 		if !ok {
+			slog.Debug("skipping builder egress: buildkit pool invalid or missing", "pool", rp.Name, "buildkitPool", rp.Spec.BuildKitPool)
 			continue
 		}
+		slog.Debug("ensuring builder egress", "pool", rp.Name, "buildkitPool", rp.Spec.BuildKitPool)
 		if err := c.bkEnsurePoolEgress(ctx, rp, spec.pool); err != nil {
+			slog.Error("ensure builder egress failed", "pool", rp.Name, "buildkitPool", rp.Spec.BuildKitPool, "error", err)
 			errs = append(errs, err)
 		}
 	}
 
 	if err := c.bkCleanup(ctx, currentNames, valid, runnerPools); err != nil {
+		slog.Error("buildkit cleanup failed", "error", err)
 		errs = append(errs, err)
 	}
-	return results, errors.Join(errs...)
+	joined := errors.Join(errs...)
+	slog.Debug("reconcile buildkit pools finished", "error", joined)
+	return results, joined
 }
 
 func bkValidatePool(p *BuildKitPool) (resource.Quantity, string) {
@@ -150,6 +163,9 @@ func (c *Controller) bkEnsurePVC(ctx context.Context, p *BuildKitPool, index int
 			pvc.Spec.StorageClassName = &sc
 		}
 		_, err = pvcs.Create(ctx, pvc, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created buildkit pvc", "namespace", c.config.Namespace, "name", name, "storage", storage.String())
+		}
 		return err
 	}
 	if err != nil {
@@ -158,6 +174,7 @@ func (c *Controller) bkEnsurePVC(ctx context.Context, p *BuildKitPool, index int
 	existingQty := existing.Spec.Resources.Requests[v1.ResourceStorage]
 	sameQty := existingQty.Cmp(storage) == 0
 	if sameQty && tlsLabelsContain(existing.Labels, labels) {
+		slog.Debug("buildkit pvc unchanged", "namespace", c.config.Namespace, "name", name)
 		return nil
 	}
 	updated := existing.DeepCopy()
@@ -173,8 +190,10 @@ func (c *Controller) bkEnsurePVC(ctx context.Context, p *BuildKitPool, index int
 			res.Reason = ReasonStorageUpdateFailed
 			res.Message = err.Error()
 		}
+		slog.Error("update buildkit pvc failed", "namespace", c.config.Namespace, "name", name, "error", err)
 		return err
 	}
+	slog.Info("updated buildkit pvc", "namespace", c.config.Namespace, "name", name, "storage", storage.String())
 	return nil
 }
 
@@ -198,6 +217,9 @@ func (c *Controller) bkEnsureService(ctx context.Context, p *BuildKitPool, index
 	existing, err := services.Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = services.Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created buildkit service", "namespace", c.config.Namespace, "name", name)
+		}
 		return err
 	}
 	if err != nil {
@@ -207,6 +229,7 @@ func (c *Controller) bkEnsureService(ctx context.Context, p *BuildKitPool, index
 		equality.Semantic.DeepEqual(existing.Spec.Selector, desired.Spec.Selector) &&
 		equality.Semantic.DeepEqual(existing.Spec.Ports, desired.Spec.Ports) &&
 		tlsLabelsContain(existing.Labels, labels) {
+		slog.Debug("buildkit service unchanged", "namespace", c.config.Namespace, "name", name)
 		return nil
 	}
 	updated := existing.DeepCopy()
@@ -215,6 +238,9 @@ func (c *Controller) bkEnsureService(ctx context.Context, p *BuildKitPool, index
 	updated.Spec.Selector = desired.Spec.Selector
 	updated.Spec.Ports = desired.Spec.Ports
 	_, err = services.Update(ctx, updated, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated buildkit service", "namespace", c.config.Namespace, "name", name)
+	}
 	return err
 }
 
@@ -224,6 +250,9 @@ func (c *Controller) bkEnsureDeployment(ctx context.Context, p *BuildKitPool, in
 	existing, err := deployments.Get(ctx, desired.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = deployments.Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created buildkit deployment", "namespace", c.config.Namespace, "name", desired.Name, "tlsHash", tlsHash)
+		}
 		return err
 	}
 	if err != nil {
@@ -234,12 +263,16 @@ func (c *Controller) bkEnsureDeployment(ctx context.Context, p *BuildKitPool, in
 		existing.Spec.Template.Annotations[ConfigHashAnnotation] == hash &&
 		existing.Spec.Replicas != nil && *existing.Spec.Replicas == 1 &&
 		tlsLabelsContain(existing.Labels, desired.Labels) {
+		slog.Debug("buildkit deployment unchanged", "namespace", c.config.Namespace, "name", desired.Name, "configHash", hash)
 		return nil
 	}
 	updated := existing.DeepCopy()
 	updated.Labels = tlsMergeLabels(updated.Labels, desired.Labels)
 	updated.Spec = desired.Spec
 	_, err = deployments.Update(ctx, updated, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated buildkit deployment", "namespace", c.config.Namespace, "name", desired.Name, "tlsHash", tlsHash)
+	}
 	return err
 }
 
@@ -378,18 +411,21 @@ func (c *Controller) bkEnsurePoolEgress(ctx context.Context, rp *RunnerPool, bp 
 	ns := jobNamespace(rp.Name)
 	namespace, err := c.client.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
+		slog.Debug("skipping builder egress: job namespace absent", "pool", rp.Name, "namespace", ns)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	if namespace.Labels[OwnerLabel] != OwnerValue || namespace.Labels[PoolLabel] != rp.Name {
+		slog.Debug("skipping builder egress: job namespace not managed by pool", "pool", rp.Name, "namespace", ns)
 		return nil
 	}
 	var errs []error
 	for index := int32(0); index < bp.Spec.Shards; index++ {
 		policy := builderEgressPolicy(c.config.Namespace, ns, bp.Name, index)
 		if err := c.bkEnsureNetworkPolicy(ctx, policy); err != nil {
+			slog.Error("ensure builder egress network policy failed", "pool", rp.Name, "namespace", ns, "policy", policy.Name, "error", err)
 			errs = append(errs, fmt.Errorf("egress networkpolicy %s/%s: %w", ns, policy.Name, err))
 		}
 	}
@@ -401,18 +437,25 @@ func (c *Controller) bkEnsureNetworkPolicy(ctx context.Context, desired *network
 	existing, err := policies.Get(ctx, desired.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = policies.Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created buildkit network policy", "namespace", desired.Namespace, "name", desired.Name)
+		}
 		return err
 	}
 	if err != nil {
 		return err
 	}
 	if equality.Semantic.DeepEqual(existing.Spec, desired.Spec) && tlsLabelsContain(existing.Labels, desired.Labels) {
+		slog.Debug("buildkit network policy unchanged", "namespace", desired.Namespace, "name", desired.Name)
 		return nil
 	}
 	updated := existing.DeepCopy()
 	updated.Labels = tlsMergeLabels(updated.Labels, desired.Labels)
 	updated.Spec = desired.Spec
 	_, err = policies.Update(ctx, updated, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated buildkit network policy", "namespace", desired.Namespace, "name", desired.Name)
+	}
 	return err
 }
 
@@ -439,6 +482,7 @@ func (c *Controller) bkCountReadyShards(ctx context.Context, p *BuildKitPool) (i
 }
 
 func (c *Controller) bkCleanup(ctx context.Context, currentNames map[string]bool, valid map[string]bkPoolSpec, runnerPools []*RunnerPool) error {
+	slog.Debug("buildkit cleanup started", "currentPools", len(currentNames))
 	var errs []error
 	selector := fmt.Sprintf("%s=%s,%s=%s", OwnerLabel, OwnerValue, RoleLabel, RoleBuildKit)
 
@@ -465,7 +509,10 @@ func (c *Controller) bkCleanup(ctx context.Context, currentNames map[string]bool
 				continue
 			}
 			if err := c.client.AppsV1().Deployments(d.Namespace).Delete(ctx, d.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				slog.Error("delete buildkit deployment failed", "namespace", d.Namespace, "name", d.Name, "error", err)
 				errs = append(errs, err)
+			} else {
+				slog.Info("deleted buildkit deployment", "namespace", d.Namespace, "name", d.Name)
 			}
 		}
 	}
@@ -478,7 +525,10 @@ func (c *Controller) bkCleanup(ctx context.Context, currentNames map[string]bool
 				continue
 			}
 			if err := c.client.CoreV1().Services(s.Namespace).Delete(ctx, s.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				slog.Error("delete buildkit service failed", "namespace", s.Namespace, "name", s.Name, "error", err)
 				errs = append(errs, err)
+			} else {
+				slog.Info("deleted buildkit service", "namespace", s.Namespace, "name", s.Name)
 			}
 		}
 	}
@@ -491,7 +541,10 @@ func (c *Controller) bkCleanup(ctx context.Context, currentNames map[string]bool
 				continue
 			}
 			if err := c.client.CoreV1().Secrets(s.Namespace).Delete(ctx, s.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				slog.Error("delete buildkit secret failed", "namespace", s.Namespace, "name", s.Name, "error", err)
 				errs = append(errs, err)
+			} else {
+				slog.Info("deleted buildkit secret", "namespace", s.Namespace, "name", s.Name)
 			}
 		}
 	}
@@ -504,7 +557,10 @@ func (c *Controller) bkCleanup(ctx context.Context, currentNames map[string]bool
 				continue
 			}
 			if err := c.client.CoreV1().PersistentVolumeClaims(pvc.Namespace).Delete(ctx, pvc.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				slog.Error("delete buildkit pvc failed", "namespace", pvc.Namespace, "name", pvc.Name, "error", err)
 				errs = append(errs, err)
+			} else {
+				slog.Info("deleted buildkit pvc", "namespace", pvc.Namespace, "name", pvc.Name)
 			}
 		}
 	}
@@ -517,7 +573,10 @@ func (c *Controller) bkCleanup(ctx context.Context, currentNames map[string]bool
 				continue
 			}
 			if err := c.client.NetworkingV1().NetworkPolicies(np.Namespace).Delete(ctx, np.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				slog.Error("delete buildkit network policy failed", "namespace", np.Namespace, "name", np.Name, "error", err)
 				errs = append(errs, err)
+			} else {
+				slog.Info("deleted buildkit network policy", "namespace", np.Namespace, "name", np.Name)
 			}
 		}
 	}
@@ -567,7 +626,10 @@ func (c *Controller) bkCleanup(ctx context.Context, currentNames map[string]bool
 				continue
 			}
 			if err := c.client.NetworkingV1().NetworkPolicies(np.Namespace).Delete(ctx, np.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				slog.Error("delete buildkit cross-namespace network policy failed", "namespace", np.Namespace, "name", np.Name, "error", err)
 				errs = append(errs, err)
+			} else {
+				slog.Info("deleted buildkit cross-namespace network policy", "namespace", np.Namespace, "name", np.Name)
 			}
 		}
 	}
@@ -591,8 +653,13 @@ func (c *Controller) bkCleanup(ctx context.Context, currentNames map[string]bool
 	}
 	for ns := range deletedSecretNamespaces {
 		if err := c.client.CoreV1().Secrets(ns).Delete(ctx, BuildKitClientSecret, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			slog.Error("delete buildkit client secret failed", "namespace", ns, "name", BuildKitClientSecret, "error", err)
 			errs = append(errs, err)
+		} else if err == nil {
+			slog.Info("deleted buildkit client secret", "namespace", ns, "name", BuildKitClientSecret)
 		}
 	}
-	return errors.Join(errs...)
+	joined := errors.Join(errs...)
+	slog.Debug("buildkit cleanup finished", "error", joined)
+	return joined
 }

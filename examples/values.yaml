@@ -1,4 +1,6 @@
 # Forgejo connection and controller settings.
+# Controller log level: debug, info, warn, or error.
+logLevel: info
 forgejoURL: ''
 # admin, user, org:<org>, or repo:<owner>/<repo>.
 forgejoScope: ''

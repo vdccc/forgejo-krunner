@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"time"
 
@@ -45,11 +46,15 @@ func (c *Controller) ensureBuildKitCA(ctx context.Context) (*tlsCA, error) {
 				updated := existing.DeepCopy()
 				updated.Labels = tlsMergeLabels(updated.Labels, labels)
 				if _, uerr := secrets.Update(ctx, updated, metav1.UpdateOptions{}); uerr != nil {
+					slog.Error("update buildkit CA labels failed", "namespace", c.config.Namespace, "name", BuildKitCASecret, "error", uerr)
 					return nil, fmt.Errorf("update Secret %s/%s: %w", c.config.Namespace, BuildKitCASecret, uerr)
 				}
+				slog.Info("updated buildkit CA labels", "namespace", c.config.Namespace, "name", BuildKitCASecret)
 			}
+			slog.Debug("buildkit CA reused", "namespace", c.config.Namespace, "name", BuildKitCASecret)
 			return ca, nil
 		}
+		slog.Debug("buildkit CA invalid or expiring; regenerating", "namespace", c.config.Namespace, "name", BuildKitCASecret)
 	} else if !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("get Secret %s/%s: %w", c.config.Namespace, BuildKitCASecret, err)
 	}
@@ -62,6 +67,7 @@ func (c *Controller) ensureBuildKitCA(ctx context.Context) (*tlsCA, error) {
 	if _, err := c.tlsUpsertSecret(ctx, BuildKitCASecret, c.config.Namespace, labels, data); err != nil {
 		return nil, fmt.Errorf("ensure Secret %s/%s: %w", c.config.Namespace, BuildKitCASecret, err)
 	}
+	slog.Info("generated buildkit CA", "namespace", c.config.Namespace, "name", BuildKitCASecret)
 	return ca, nil
 }
 
@@ -78,14 +84,18 @@ func (c *Controller) ensureServerCertSecret(ctx context.Context, buildkitPool st
 	secretName := svc + "-server"
 	labels := shardLabels(buildkitPool, index)
 	now := time.Now()
+	slog.Debug("ensuring buildkit server certificate", "pool", buildkitPool, "shard", index, "secret", secretName)
 
 	certPEM, keyPEM, caPEM := tlsReadLeafMaterial(ctx, c.client, c.config.Namespace, secretName, ca, dnsNames[0], dnsNames, now, false)
 	if certPEM == nil {
+		slog.Info("issuing buildkit server certificate", "pool", buildkitPool, "shard", index, "secret", secretName, "dnsNames", dnsNames)
 		certPEM, keyPEM, err = tlsIssueLeaf(ca, dnsNames[0], dnsNames, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, now)
 		if err != nil {
 			return "", fmt.Errorf("sign server certificate for %s: %w", svc, err)
 		}
 		caPEM = ca.certPEM
+	} else {
+		slog.Debug("buildkit server certificate reused", "pool", buildkitPool, "shard", index, "secret", secretName)
 	}
 	data := map[string][]byte{KeyCA: caPEM, KeyCert: certPEM, KeyKey: keyPEM}
 	if _, err := c.tlsUpsertSecret(ctx, secretName, c.config.Namespace, labels, data); err != nil {
@@ -102,14 +112,18 @@ func (c *Controller) ensureClientCertSecret(ctx context.Context, runnerPoolName,
 	commonName := tlsClientCertPrefix + runnerPoolName
 	labels := map[string]string{OwnerLabel: OwnerValue, PoolLabel: runnerPoolName}
 	now := time.Now()
+	slog.Debug("ensuring buildkit client certificate", "pool", runnerPoolName, "namespace", namespace, "secret", BuildKitClientSecret)
 
 	certPEM, keyPEM, caPEM := tlsReadLeafMaterial(ctx, c.client, namespace, BuildKitClientSecret, ca, commonName, nil, now, true)
 	if certPEM == nil {
+		slog.Info("issuing buildkit client certificate", "pool", runnerPoolName, "namespace", namespace, "commonName", commonName)
 		certPEM, keyPEM, err = tlsIssueLeaf(ca, commonName, nil, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, now)
 		if err != nil {
 			return fmt.Errorf("sign client certificate for %s: %w", runnerPoolName, err)
 		}
 		caPEM = ca.certPEM
+	} else {
+		slog.Debug("buildkit client certificate reused", "pool", runnerPoolName, "namespace", namespace)
 	}
 	data := map[string][]byte{KeyCA: caPEM, KeyCert: certPEM, KeyKey: keyPEM}
 	if _, err := c.tlsUpsertSecret(ctx, BuildKitClientSecret, namespace, labels, data); err != nil {
@@ -127,8 +141,10 @@ func (c *Controller) tlsUpsertSecret(ctx context.Context, name, namespace string
 			Data:       data,
 		}
 		if _, err := secrets.Create(ctx, secret, metav1.CreateOptions{}); err != nil {
+			slog.Error("create tls secret failed", "namespace", namespace, "name", name, "error", err)
 			return false, err
 		}
+		slog.Info("created tls secret", "namespace", namespace, "name", name)
 		return true, nil
 	}
 	if err != nil {
@@ -144,14 +160,17 @@ func (c *Controller) tlsUpsertSecret(ctx context.Context, name, namespace string
 		}
 	}
 	if dataEqual && tlsLabelsContain(existing.Labels, labels) {
+		slog.Debug("tls secret unchanged", "namespace", namespace, "name", name)
 		return false, nil
 	}
 	updated := existing.DeepCopy()
 	updated.Labels = tlsMergeLabels(updated.Labels, labels)
 	updated.Data = data
 	if _, err := secrets.Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
+		slog.Error("update tls secret failed", "namespace", namespace, "name", name, "error", err)
 		return false, err
 	}
+	slog.Info("updated tls secret", "namespace", namespace, "name", name)
 	return true, nil
 }
 

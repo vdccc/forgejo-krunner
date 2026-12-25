@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 )
 
 func (c *Controller) reconcileRunnerPools(ctx context.Context, pools []*RunnerPool, buildkitResults map[string]buildkitResult) (namespaceConflicts map[string]bool, err error) {
+	slog.Debug("reconcile runner pools started", "count", len(pools))
 	namespaceConflicts = make(map[string]bool)
 	sorted := append([]*RunnerPool(nil), pools...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
@@ -30,18 +32,25 @@ func (c *Controller) reconcileRunnerPools(ctx context.Context, pools []*RunnerPo
 			namespaceConflicts[pool.Name] = true
 		}
 		if poolErr != nil {
+			slog.Error("runnerpool reconcile failed", "pool", pool.Name, "error", poolErr)
 			errs = append(errs, fmt.Errorf("RunnerPool %s: %w", pool.Name, poolErr))
 		}
 	}
-	return namespaceConflicts, errors.Join(errs...)
+	joined := errors.Join(errs...)
+	slog.Debug("reconcile runner pools finished", "error", joined)
+	return namespaceConflicts, joined
 }
 
 func (c *Controller) poolReconcile(ctx context.Context, pool *RunnerPool, buildkitResults map[string]buildkitResult) (bool, error) {
 	poolName := pool.Name
 	poolNs := jobNamespace(poolName)
+	slog.Debug("reconciling runnerpool resources", "pool", poolName, "namespace", poolNs, "buildkitPool", pool.Spec.BuildKitPool)
 
 	conflict, err := c.poolEnsureNamespace(ctx, pool)
 	if conflict || err != nil {
+		if err != nil {
+			slog.Error("ensure job namespace failed", "pool", poolName, "namespace", poolNs, "error", err)
+		}
 		return conflict, err
 	}
 
@@ -64,7 +73,9 @@ func (c *Controller) poolReconcile(ctx context.Context, pool *RunnerPool, buildk
 	if err := c.poolEnsureBuilderBinding(ctx, pool, poolNs, buildkitResults); err != nil {
 		errs = append(errs, err)
 	}
-	return false, errors.Join(errs...)
+	joined := errors.Join(errs...)
+	slog.Debug("reconciled runnerpool resources", "pool", poolName, "error", joined)
+	return false, joined
 }
 
 func (c *Controller) poolEnsureNamespace(ctx context.Context, pool *RunnerPool) (bool, error) {
@@ -83,12 +94,16 @@ func (c *Controller) poolEnsureNamespace(ctx context.Context, pool *RunnerPool) 
 		_, err = c.client.CoreV1().Namespaces().Create(ctx, &v1.Namespace{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Labels: desired},
 		}, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created job namespace", "namespace", name, "pool", pool.Name)
+		}
 		return false, err
 	}
 	if err != nil {
 		return false, err
 	}
 	if ns.Labels[OwnerLabel] != OwnerValue {
+		slog.Warn("job namespace is not managed by controller", "namespace", name, "pool", pool.Name)
 		return true, nil
 	}
 
@@ -101,6 +116,9 @@ func (c *Controller) poolEnsureNamespace(ctx context.Context, pool *RunnerPool) 
 		if _, err := c.client.CoreV1().Namespaces().Update(ctx, ns, metav1.UpdateOptions{}); err != nil {
 			return false, err
 		}
+		slog.Info("updated job namespace", "namespace", name, "pool", pool.Name)
+	} else {
+		slog.Debug("job namespace unchanged", "namespace", name, "pool", pool.Name)
 	}
 	return false, nil
 }
@@ -120,6 +138,9 @@ func (c *Controller) poolEnsureJobServiceAccount(ctx context.Context, poolName, 
 	existing, err := c.client.CoreV1().ServiceAccounts(poolNs).Get(ctx, JobServiceAccount, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = c.client.CoreV1().ServiceAccounts(poolNs).Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created job service account", "namespace", poolNs, "name", JobServiceAccount, "pool", poolName)
+		}
 		return err
 	}
 	if err != nil {
@@ -130,12 +151,16 @@ func (c *Controller) poolEnsureJobServiceAccount(ctx context.Context, poolName, 
 		existing.AutomountServiceAccountToken == nil || *existing.AutomountServiceAccountToken ||
 		!equality.Semantic.DeepEqual(existing.ImagePullSecrets, desired.ImagePullSecrets)
 	if !changed {
+		slog.Debug("job service account unchanged", "namespace", poolNs, "name", JobServiceAccount, "pool", poolName)
 		return nil
 	}
 	existing.Labels = labels
 	existing.AutomountServiceAccountToken = &automount
 	existing.ImagePullSecrets = desired.ImagePullSecrets
 	_, err = c.client.CoreV1().ServiceAccounts(poolNs).Update(ctx, existing, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated job service account", "namespace", poolNs, "name", JobServiceAccount, "pool", poolName)
+	}
 	return err
 }
 
@@ -160,6 +185,9 @@ func (c *Controller) poolEnsureJobQuota(ctx context.Context, pool *RunnerPool, p
 	existing, err := c.client.CoreV1().ResourceQuotas(poolNs).Get(ctx, JobQuotaName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = c.client.CoreV1().ResourceQuotas(poolNs).Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created job resource quota", "namespace", poolNs, "name", JobQuotaName, "pool", pool.Name, "maxConcurrent", max)
+		}
 		return err
 	}
 	if err != nil {
@@ -169,11 +197,15 @@ func (c *Controller) poolEnsureJobQuota(ctx context.Context, pool *RunnerPool, p
 	changed := !equality.Semantic.DeepEqual(labels, existing.Labels) ||
 		!equality.Semantic.DeepEqual(existing.Spec.Hard, desired.Spec.Hard)
 	if !changed {
+		slog.Debug("job resource quota unchanged", "namespace", poolNs, "name", JobQuotaName, "pool", pool.Name)
 		return nil
 	}
 	existing.Labels = labels
 	existing.Spec.Hard = desired.Spec.Hard
 	_, err = c.client.CoreV1().ResourceQuotas(poolNs).Update(ctx, existing, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated job resource quota", "namespace", poolNs, "name", JobQuotaName, "pool", pool.Name, "maxConcurrent", max)
+	}
 	return err
 }
 
@@ -184,6 +216,9 @@ func (c *Controller) poolEnsureJobNetworkPolicy(ctx context.Context, pool *Runne
 	existing, err := c.client.NetworkingV1().NetworkPolicies(poolNs).Get(ctx, JobNetworkPolicyName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = c.client.NetworkingV1().NetworkPolicies(poolNs).Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created job network policy", "namespace", poolNs, "name", JobNetworkPolicyName, "pool", pool.Name)
+		}
 		return err
 	}
 	if err != nil {
@@ -193,11 +228,15 @@ func (c *Controller) poolEnsureJobNetworkPolicy(ctx context.Context, pool *Runne
 	changed := !equality.Semantic.DeepEqual(labels, existing.Labels) ||
 		!equality.Semantic.DeepEqual(existing.Spec, desired.Spec)
 	if !changed {
+		slog.Debug("job network policy unchanged", "namespace", poolNs, "name", JobNetworkPolicyName, "pool", pool.Name)
 		return nil
 	}
 	existing.Labels = labels
 	existing.Spec = desired.Spec
 	_, err = c.client.NetworkingV1().NetworkPolicies(poolNs).Update(ctx, existing, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated job network policy", "namespace", poolNs, "name", JobNetworkPolicyName, "pool", pool.Name)
+	}
 	return err
 }
 
@@ -269,6 +308,9 @@ func (c *Controller) poolEnsureRunnerServiceAccount(ctx context.Context, poolNam
 	existing, err := c.client.CoreV1().ServiceAccounts(ns).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = c.client.CoreV1().ServiceAccounts(ns).Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created runner service account", "namespace", ns, "name", name, "pool", poolName)
+		}
 		return err
 	}
 	if err != nil {
@@ -278,11 +320,15 @@ func (c *Controller) poolEnsureRunnerServiceAccount(ctx context.Context, poolNam
 	changed := !equality.Semantic.DeepEqual(labels, existing.Labels) ||
 		!equality.Semantic.DeepEqual(existing.ImagePullSecrets, desired.ImagePullSecrets)
 	if !changed {
+		slog.Debug("runner service account unchanged", "namespace", ns, "name", name, "pool", poolName)
 		return nil
 	}
 	existing.Labels = labels
 	existing.ImagePullSecrets = desired.ImagePullSecrets
 	_, err = c.client.CoreV1().ServiceAccounts(ns).Update(ctx, existing, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated runner service account", "namespace", ns, "name", name, "pool", poolName)
+	}
 	return err
 }
 
@@ -324,16 +370,20 @@ func (c *Controller) poolEnsureRunnerRBAC(ctx context.Context, poolName, poolNs 
 
 func (c *Controller) poolEnsureBuilderBinding(ctx context.Context, pool *RunnerPool, poolNs string, buildkitResults map[string]buildkitResult) error {
 	if pool.Spec.BuildKitPool == "" {
+		slog.Debug("runnerpool has no buildkit pool; removing builder binding", "pool", pool.Name, "namespace", poolNs)
 		return c.poolRemoveBuilderBinding(ctx, poolNs)
 	}
 
 	br, ok := buildkitResults[pool.Spec.BuildKitPool]
 	if !ok {
+		slog.Debug("buildkit pool result missing; removing builder binding", "pool", pool.Name, "buildkitPool", pool.Spec.BuildKitPool)
 		return c.poolRemoveBuilderBinding(ctx, poolNs)
 	}
 	if !br.Valid {
+		slog.Debug("buildkit pool invalid; keeping builder binding unchanged", "pool", pool.Name, "buildkitPool", pool.Spec.BuildKitPool)
 		return nil
 	}
+	slog.Debug("ensuring builder binding", "pool", pool.Name, "namespace", poolNs, "buildkitPool", pool.Spec.BuildKitPool, "shards", br.Shards)
 
 	var errs []error
 	if err := c.ensureClientCertSecret(ctx, pool.Name, poolNs); err != nil {
@@ -355,8 +405,15 @@ func (c *Controller) poolEnsureBuilderBinding(ctx context.Context, pool *RunnerP
 
 func (c *Controller) poolRemoveBuilderBinding(ctx context.Context, poolNs string) error {
 	var errs []error
-	if err := c.client.CoreV1().Secrets(poolNs).Delete(ctx, BuildKitClientSecret, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-		errs = append(errs, err)
+	if err := c.client.CoreV1().Secrets(poolNs).Delete(ctx, BuildKitClientSecret, metav1.DeleteOptions{}); err != nil {
+		if !apierrors.IsNotFound(err) {
+			slog.Error("delete buildkit client secret failed", "namespace", poolNs, "name", BuildKitClientSecret, "error", err)
+			errs = append(errs, err)
+		} else {
+			slog.Debug("buildkit client secret already absent", "namespace", poolNs, "name", BuildKitClientSecret)
+		}
+	} else {
+		slog.Info("deleted buildkit client secret", "namespace", poolNs, "name", BuildKitClientSecret)
 	}
 	if err := c.poolDeleteStaleBuilderPolicies(ctx, poolNs, nil); err != nil {
 		errs = append(errs, err)
@@ -369,6 +426,9 @@ func (c *Controller) poolEnsureNetworkPolicy(ctx context.Context, desired *netwo
 	existing, err := c.client.NetworkingV1().NetworkPolicies(ns).Get(ctx, desired.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = c.client.NetworkingV1().NetworkPolicies(ns).Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created network policy", "namespace", ns, "name", desired.Name)
+		}
 		return err
 	}
 	if err != nil {
@@ -378,11 +438,15 @@ func (c *Controller) poolEnsureNetworkPolicy(ctx context.Context, desired *netwo
 	changed := !equality.Semantic.DeepEqual(labels, existing.Labels) ||
 		!equality.Semantic.DeepEqual(existing.Spec, desired.Spec)
 	if !changed {
+		slog.Debug("network policy unchanged", "namespace", ns, "name", desired.Name)
 		return nil
 	}
 	existing.Labels = labels
 	existing.Spec = desired.Spec
 	_, err = c.client.NetworkingV1().NetworkPolicies(ns).Update(ctx, existing, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated network policy", "namespace", ns, "name", desired.Name)
+	}
 	return err
 }
 
@@ -393,14 +457,19 @@ func (c *Controller) poolDeleteStaleBuilderPolicies(ctx context.Context, poolNs 
 	if err != nil {
 		return err
 	}
+	slog.Debug("checking stale builder policies", "namespace", poolNs, "found", len(list.Items), "desired", len(desired))
 	var errs []error
 	for i := range list.Items {
 		np := &list.Items[i]
 		if desired[np.Name] {
+			slog.Debug("builder policy current; keeping", "namespace", poolNs, "name", np.Name)
 			continue
 		}
 		if err := c.client.NetworkingV1().NetworkPolicies(poolNs).Delete(ctx, np.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			slog.Error("delete stale builder policy failed", "namespace", poolNs, "name", np.Name, "error", err)
 			errs = append(errs, err)
+		} else {
+			slog.Info("deleted stale builder policy", "namespace", poolNs, "name", np.Name)
 		}
 	}
 	return errors.Join(errs...)
@@ -414,6 +483,9 @@ func poolEnsureRole(ctx context.Context, c *Controller, ns, name string, labels 
 	existing, err := c.client.RbacV1().Roles(ns).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = c.client.RbacV1().Roles(ns).Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created role", "namespace", ns, "name", name)
+		}
 		return err
 	}
 	if err != nil {
@@ -423,11 +495,15 @@ func poolEnsureRole(ctx context.Context, c *Controller, ns, name string, labels 
 	changed := !equality.Semantic.DeepEqual(merged, existing.Labels) ||
 		!equality.Semantic.DeepEqual(existing.Rules, rules)
 	if !changed {
+		slog.Debug("role unchanged", "namespace", ns, "name", name)
 		return nil
 	}
 	existing.Labels = merged
 	existing.Rules = rules
 	_, err = c.client.RbacV1().Roles(ns).Update(ctx, existing, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated role", "namespace", ns, "name", name)
+	}
 	return err
 }
 
@@ -440,6 +516,9 @@ func poolEnsureRoleBinding(ctx context.Context, c *Controller, ns, name string, 
 	existing, err := c.client.RbacV1().RoleBindings(ns).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = c.client.RbacV1().RoleBindings(ns).Create(ctx, desired, metav1.CreateOptions{})
+		if err == nil {
+			slog.Info("created role binding", "namespace", ns, "name", name)
+		}
 		return err
 	}
 	if err != nil {
@@ -450,16 +529,21 @@ func poolEnsureRoleBinding(ctx context.Context, c *Controller, ns, name string, 
 		!equality.Semantic.DeepEqual(existing.RoleRef, roleRef) ||
 		!equality.Semantic.DeepEqual(existing.Subjects, subjects)
 	if !changed {
+		slog.Debug("role binding unchanged", "namespace", ns, "name", name)
 		return nil
 	}
 	existing.Labels = merged
 	existing.RoleRef = roleRef
 	existing.Subjects = subjects
 	_, err = c.client.RbacV1().RoleBindings(ns).Update(ctx, existing, metav1.UpdateOptions{})
+	if err == nil {
+		slog.Info("updated role binding", "namespace", ns, "name", name)
+	}
 	return err
 }
 
 func (c *Controller) cleanupRemovedPools(ctx context.Context, pools []*RunnerPool) error {
+	slog.Debug("cleanup removed pools started", "current", len(pools))
 	current := make(map[string]bool, len(pools))
 	for _, p := range pools {
 		current[p.Name] = true
@@ -479,7 +563,10 @@ func (c *Controller) cleanupRemovedPools(ctx context.Context, pools []*RunnerPoo
 				continue
 			}
 			if err := c.client.CoreV1().Namespaces().Delete(ctx, ns.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				slog.Error("delete removed pool namespace failed", "namespace", ns.Name, "pool", poolName, "error", err)
 				errs = append(errs, err)
+			} else {
+				slog.Info("deleted removed pool namespace", "namespace", ns.Name, "pool", poolName)
 			}
 		}
 	}
@@ -497,14 +584,20 @@ func (c *Controller) cleanupRemovedPools(ctx context.Context, pools []*RunnerPoo
 			}
 			poolName := strings.TrimPrefix(sa.Name, RunnerServiceAccountPrefix)
 			if current[poolName] {
+				slog.Debug("runner service account current; keeping", "serviceAccount", sa.Name, "pool", poolName)
 				continue
 			}
 			if err := c.client.CoreV1().ServiceAccounts(c.config.Namespace).Delete(ctx, sa.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				slog.Error("delete removed pool service account failed", "serviceAccount", sa.Name, "pool", poolName, "error", err)
 				errs = append(errs, err)
+			} else {
+				slog.Info("deleted removed pool service account", "serviceAccount", sa.Name, "pool", poolName)
 			}
 		}
 	}
-	return errors.Join(errs...)
+	joined := errors.Join(errs...)
+	slog.Debug("cleanup removed pools finished", "error", joined)
+	return joined
 }
 
 func poolResourceLabels(poolName string) map[string]string {

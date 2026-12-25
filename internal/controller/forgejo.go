@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -34,11 +35,13 @@ type Registration struct {
 }
 
 type Runner struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	UUID      string `json:"uuid,omitempty"`
-	Token     string `json:"token,omitempty"`
-	Ephemeral bool   `json:"ephemeral,omitempty"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	UUID        string `json:"uuid,omitempty"`
+	Token       string `json:"token,omitempty"`
+	Ephemeral   bool   `json:"ephemeral,omitempty"`
+	Description string `json:"description,omitempty"`
+	RepoID      int64  `json:"repo_id,omitempty"`
 }
 
 var scopeSegmentRE = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -90,11 +93,13 @@ func (f *Forgejo) ListJobs(ctx context.Context) ([]Job, error) {
 	return jobs, nil
 }
 
-func (f *Forgejo) CreateEphemeralRunner(ctx context.Context, name string) (*Registration, error) {
+func (f *Forgejo) CreateEphemeralRunner(ctx context.Context, name, description string) (*Registration, error) {
+	slog.Debug("forgejo create ephemeral runner", "name", name, "description", description)
 	payload, err := json.Marshal(struct {
-		Name      string `json:"name"`
-		Ephemeral bool   `json:"ephemeral"`
-	}{Name: name, Ephemeral: true})
+		Name        string `json:"name"`
+		Ephemeral   bool   `json:"ephemeral"`
+		Description string `json:"description,omitempty"`
+	}{Name: name, Ephemeral: true, Description: description})
 	if err != nil {
 		return nil, fmt.Errorf("encode runner registration: %w", err)
 	}
@@ -102,10 +107,12 @@ func (f *Forgejo) CreateEphemeralRunner(ctx context.Context, name string) (*Regi
 	if err := f.do(ctx, http.MethodPost, f.baseURL, payload, &reg); err != nil {
 		return nil, fmt.Errorf("create ephemeral runner %s: %w", name, err)
 	}
+	slog.Debug("forgejo created ephemeral runner", "name", name, "id", reg.ID)
 	return &reg, nil
 }
 
 func (f *Forgejo) DeleteRunner(ctx context.Context, id int64) error {
+	slog.Debug("forgejo delete runner", "id", id)
 	url := fmt.Sprintf("%s/%d", f.baseURL, id)
 	req, err := f.newRequest(ctx, http.MethodDelete, url, nil)
 	if err != nil {
@@ -113,12 +120,19 @@ func (f *Forgejo) DeleteRunner(ctx context.Context, id int64) error {
 	}
 	resp, err := f.client.Do(req)
 	if err != nil {
+		slog.Debug("forgejo delete runner failed", "id", id, "error", err)
 		return fmt.Errorf("delete runner %d: %w", id, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode/100 == 2 {
+	if resp.StatusCode == http.StatusNotFound {
+		slog.Debug("forgejo runner not found; treating as deleted", "id", id)
 		return nil
 	}
+	if resp.StatusCode/100 == 2 {
+		slog.Debug("forgejo deleted runner", "id", id, "status", resp.StatusCode)
+		return nil
+	}
+	slog.Debug("forgejo delete runner non-success", "id", id, "status", resp.StatusCode)
 	return statusError(resp)
 }
 
@@ -132,6 +146,7 @@ func (f *Forgejo) ListRunners(ctx context.Context) ([]Runner, error) {
 		}
 		out = append(out, batch...)
 		if len(batch) < 50 {
+			slog.Debug("forgejo listed runners", "pages", page, "count", len(out))
 			return out, nil
 		}
 	}
@@ -142,18 +157,23 @@ func (f *Forgejo) do(ctx context.Context, method, url string, body []byte, out a
 	if err != nil {
 		return err
 	}
+	started := time.Now()
 	resp, err := f.client.Do(req)
 	if err != nil {
+		slog.Debug("forgejo request failed", "method", method, "path", req.URL.Path, "duration", time.Since(started), "error", err)
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 != 2 {
+		slog.Debug("forgejo request non-success", "method", method, "path", req.URL.Path, "status", resp.StatusCode, "duration", time.Since(started))
 		return statusError(resp)
 	}
+	slog.Debug("forgejo request", "method", method, "path", req.URL.Path, "status", resp.StatusCode, "duration", time.Since(started))
 	if out == nil {
 		return nil
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		slog.Debug("forgejo decode failed", "method", method, "path", req.URL.Path, "error", err)
 		return fmt.Errorf("decode %s %s response: %w", method, req.URL.Path, err)
 	}
 	return nil

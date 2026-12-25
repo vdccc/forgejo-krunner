@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -53,17 +55,24 @@ type runnerPoolState struct {
 	ready              bool
 	activeRunners      int32
 	waitingJobs        int32
+	runnerReason       string
+	runnerMessage      string
 }
 
 func (c *Controller) ReconcileOnce(ctx context.Context) error {
+	started := time.Now()
+	slog.Debug("reconcile started", "namespace", c.config.Namespace)
 	runnerPools, err := c.listRunnerPools(ctx)
 	if err != nil {
+		slog.Error("list RunnerPools failed", "error", err)
 		return fmt.Errorf("list RunnerPools: %w", err)
 	}
 	buildkitPools, err := c.listBuildKitPools(ctx)
 	if err != nil {
+		slog.Error("list BuildKitPools failed", "error", err)
 		return fmt.Errorf("list BuildKitPools: %w", err)
 	}
+	slog.Debug("listed pools", "runnerPools", len(runnerPools), "buildkitPools", len(buildkitPools))
 
 	labelCounts := make(map[string]int)
 	for _, p := range runnerPools {
@@ -77,8 +86,10 @@ func (c *Controller) ReconcileOnce(ctx context.Context) error {
 		st := &runnerPoolState{pool: p}
 		if msg := runnerPoolValidationMessage(p); msg != "" {
 			st.invalidMessage = msg
+			slog.Debug("runnerpool invalid", "pool", p.Name, "message", msg)
 		} else if labelCounts[p.Spec.Label] > 1 {
 			st.duplicateLabel = true
+			slog.Debug("runnerpool duplicate label", "pool", p.Name, "label", p.Spec.Label)
 		} else {
 			validPools = append(validPools, p)
 		}
@@ -98,13 +109,17 @@ func (c *Controller) ReconcileOnce(ctx context.Context) error {
 	for name, conflict := range namespaceConflicts {
 		if st, ok := states[name]; ok && conflict {
 			st.namespaceConflict = true
+			slog.Warn("runnerpool job namespace conflict", "pool", name, "namespace", jobNamespace(name))
 		}
 	}
 
 	jobs, jobsErr := c.forgejo.ListJobs(ctx)
 	jobsOK := jobsErr == nil
 	if jobsErr != nil {
+		slog.Error("list Forgejo jobs failed", "error", jobsErr)
 		errs = append(errs, fmt.Errorf("list Forgejo jobs: %w", jobsErr))
+	} else {
+		slog.Debug("listed Forgejo jobs", "count", len(jobs))
 	}
 
 	dispatchable := make(map[string]bool)
@@ -117,18 +132,22 @@ func (c *Controller) ReconcileOnce(ctx context.Context) error {
 			br, ok := buildkitResults[p.Spec.BuildKitPool]
 			if !ok || !br.Valid || br.ReadyShards < 1 {
 				st.builderUnavailable = true
+				slog.Debug("runnerpool not dispatchable: buildkit unavailable",
+					"pool", p.Name, "buildkitPool", p.Spec.BuildKitPool,
+					"resultPresent", ok, "valid", br.Valid, "readyShards", br.ReadyShards)
 				continue
 			}
 		}
 		st.ready = true
 		dispatchable[p.Name] = true
+		slog.Debug("runnerpool dispatchable", "pool", p.Name)
 	}
 
 	buildkitPoolMap := make(map[string]*BuildKitPool, len(buildkitPools))
 	for _, p := range buildkitPools {
 		buildkitPoolMap[p.Name] = p
 	}
-	activeCounts, waitingCounts, err := c.reconcileRunners(ctx, validPools, dispatchable, buildkitPoolMap, buildkitResults, jobs, jobsOK)
+	activeCounts, waitingCounts, runnerIssues, err := c.reconcileRunners(ctx, validPools, dispatchable, buildkitPoolMap, buildkitResults, jobs, jobsOK)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -141,6 +160,10 @@ func (c *Controller) ReconcileOnce(ctx context.Context) error {
 		st := states[p.Name]
 		st.activeRunners = activeCounts[p.Name]
 		st.waitingJobs = waitingCounts[p.Name]
+		if issue, ok := runnerIssues[p.Name]; ok {
+			st.runnerReason = issue.reason
+			st.runnerMessage = issue.message
+		}
 		if err := c.updateRunnerPoolStatus(ctx, p, st); err != nil {
 			errs = append(errs, fmt.Errorf("update RunnerPool %s status: %w", p.Name, err))
 		}
@@ -150,7 +173,9 @@ func (c *Controller) ReconcileOnce(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("update BuildKitPool %s status: %w", p.Name, err))
 		}
 	}
-	return errors.Join(errs...)
+	joined := errors.Join(errs...)
+	slog.Debug("reconcile finished", "duration", time.Since(started), "errors", len(errs), "error", joined)
+	return joined
 }
 
 func (c *Controller) listRunnerPools(ctx context.Context) ([]*RunnerPool, error) {
@@ -226,7 +251,29 @@ func (c *Controller) updateRunnerPoolStatus(ctx context.Context, p *RunnerPool, 
 		cond.Reason = ReasonReconciled
 		cond.Message = "RunnerPool reconciled"
 	}
-	meta.SetStatusCondition(&pool.Status.Conditions, cond)
+	if changed := meta.SetStatusCondition(&pool.Status.Conditions, cond); changed {
+		slog.Info("runnerpool condition changed", "pool", p.Name, "type", cond.Type, "status", cond.Status, "reason", cond.Reason, "message", cond.Message)
+	} else {
+		slog.Debug("runnerpool condition unchanged", "pool", p.Name, "type", cond.Type, "status", cond.Status, "reason", cond.Reason)
+	}
+	runnerCond := metav1.Condition{
+		Type:               ConditionRunnerReady,
+		ObservedGeneration: p.Generation,
+		Status:             metav1.ConditionTrue,
+		Reason:             ReasonReconciled,
+		Message:            "no runner Pod failures",
+	}
+	if st.runnerReason != "" {
+		runnerCond.Status = metav1.ConditionFalse
+		runnerCond.Reason = st.runnerReason
+		runnerCond.Message = st.runnerMessage
+	}
+	if changed := meta.SetStatusCondition(&pool.Status.Conditions, runnerCond); changed {
+		slog.Info("runnerpool condition changed", "pool", p.Name, "type", runnerCond.Type, "status", runnerCond.Status, "reason", runnerCond.Reason, "message", runnerCond.Message)
+	} else {
+		slog.Debug("runnerpool condition unchanged", "pool", p.Name, "type", runnerCond.Type, "status", runnerCond.Status, "reason", runnerCond.Reason)
+	}
+	slog.Debug("runnerpool status", "pool", p.Name, "activeRunners", st.activeRunners, "waitingJobs", st.waitingJobs, "observedGeneration", p.Generation)
 	return c.updateStatus(ctx, runnerPoolGVR, "RunnerPool", &pool)
 }
 
@@ -256,7 +303,12 @@ func (c *Controller) updateBuildKitPoolStatus(ctx context.Context, p *BuildKitPo
 		cond.Reason = ReasonProvisioning
 		cond.Message = fmt.Sprintf("%d/%d shards ready", br.ReadyShards, p.Spec.Shards)
 	}
-	meta.SetStatusCondition(&pool.Status.Conditions, cond)
+	if changed := meta.SetStatusCondition(&pool.Status.Conditions, cond); changed {
+		slog.Info("buildkitpool condition changed", "pool", p.Name, "type", cond.Type, "status", cond.Status, "reason", cond.Reason, "message", cond.Message)
+	} else {
+		slog.Debug("buildkitpool condition unchanged", "pool", p.Name, "type", cond.Type, "status", cond.Status, "reason", cond.Reason)
+	}
+	slog.Debug("buildkitpool status", "pool", p.Name, "shards", p.Spec.Shards, "readyShards", br.ReadyShards, "observedGeneration", p.Generation)
 	return c.updateStatus(ctx, buildkitPoolGVR, "BuildKitPool", &pool)
 }
 
@@ -267,7 +319,11 @@ func (c *Controller) updateStatus(ctx context.Context, gvr schema.GroupVersionRe
 	}
 	_, err = c.dyn.Resource(gvr).Namespace(c.config.Namespace).UpdateStatus(ctx, u, metav1.UpdateOptions{})
 	if apierrors.IsConflict(err) || apierrors.IsNotFound(err) {
+		slog.Debug("status update skipped", "kind", kind, "namespace", c.config.Namespace, "reason", apierrors.ReasonForError(err))
 		return nil
+	}
+	if err != nil {
+		slog.Error("status update failed", "kind", kind, "namespace", c.config.Namespace, "error", err)
 	}
 	return err
 }

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"syscall"
 
+	"github.com/vdccc/forgejo-krunner/internal/logging"
 	"github.com/vdccc/forgejo-krunner/internal/plugin"
 	"k8s.io/client-go/rest"
 )
@@ -19,6 +20,7 @@ import (
 var digest = regexp.MustCompile(`^\S+@sha256:[0-9a-f]{64}$`)
 
 func main() {
+	logLevel := flag.String("log-level", "info", "log level: debug, info, warn or error")
 	socket := flag.String("socket", "/run/krunner/backend.sock", "private Runner socket")
 	namespace := flag.String("namespace", "", "dedicated namespace for job Pods")
 	image := flag.String("image", "", "ci-ubuntu image pinned by SHA-256 digest")
@@ -26,6 +28,11 @@ func main() {
 	buildkitHost := flag.String("buildkit-host", "", "BuildKit server address for trusted builders")
 	builderID := flag.String("builder-id", "", "BuildKit builder shard ID")
 	flag.Parse()
+	if err := logging.Configure(os.Stderr, *logLevel); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		flag.Usage()
+		os.Exit(2)
+	}
 	opts := plugin.Options{
 		Namespace:      *namespace,
 		Image:          *image,

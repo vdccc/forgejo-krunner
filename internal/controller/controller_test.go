@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -15,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/vdccc/forgejo-krunner/internal/logging"
 
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
@@ -48,11 +52,12 @@ type fakeForgejoServer struct {
 	server *httptest.Server
 	jobs   []Job
 
-	runners           []Runner
-	nextID            int64
-	registrations     []string
-	deletedIDs        []int64
-	rejectedEphemeral int
+	runners                  []Runner
+	nextID                   int64
+	registrations            []string
+	registrationDescriptions []string
+	deletedIDs               []int64
+	rejectedEphemeral        int
 }
 
 func newFakeForgejoServer(t *testing.T, jobs []Job, runners []Runner) *fakeForgejoServer {
@@ -84,8 +89,9 @@ func (f *fakeForgejoServer) handle(w http.ResponseWriter, r *http.Request) {
 
 	case r.Method == http.MethodPost && path == testRunnersPath:
 		var body struct {
-			Name      string `json:"name"`
-			Ephemeral bool   `json:"ephemeral"`
+			Name        string `json:"name"`
+			Ephemeral   bool   `json:"ephemeral"`
+			Description string `json:"description"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -103,12 +109,14 @@ func (f *fakeForgejoServer) handle(w http.ResponseWriter, r *http.Request) {
 			Token: fmt.Sprintf("token-%d", f.nextID),
 		}
 		f.registrations = append(f.registrations, body.Name)
+		f.registrationDescriptions = append(f.registrationDescriptions, body.Description)
 		f.runners = append(f.runners, Runner{
-			ID:        reg.ID,
-			Name:      body.Name,
-			UUID:      reg.UUID,
-			Token:     reg.Token,
-			Ephemeral: true,
+			ID:          reg.ID,
+			Name:        body.Name,
+			UUID:        reg.UUID,
+			Token:       reg.Token,
+			Ephemeral:   true,
+			Description: body.Description,
 		})
 		writeJSONResponse(w, http.StatusCreated, reg)
 
@@ -159,6 +167,12 @@ func (f *fakeForgejoServer) registrationNames() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.registrations...)
+}
+
+func (f *fakeForgejoServer) descriptionSnapshot() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.registrationDescriptions...)
 }
 
 func (f *fakeForgejoServer) deletedIDsSnapshot() []int64 {
@@ -405,6 +419,17 @@ func requireReadyCondition(t *testing.T, conditions []metav1.Condition, wantStat
 		return cond
 	}
 	t.Fatalf("no Ready condition found in %+v", conditions)
+	return metav1.Condition{}
+}
+
+func findCondition(t *testing.T, conditions []metav1.Condition, condType string) metav1.Condition {
+	t.Helper()
+	for _, cond := range conditions {
+		if cond.Type == condType {
+			return cond
+		}
+	}
+	t.Fatalf("no %s condition found in %+v", condType, conditions)
 	return metav1.Condition{}
 }
 
@@ -882,6 +907,11 @@ func TestReconcileDispatchAndBuilderSelection(t *testing.T) {
 	if want := []string{"krunner-e-ubuntu-1-1", "krunner-e-ubuntu-2-1"}; !stringSliceEqual(names, want) {
 		t.Fatalf("Forgejo registrations = %v, want %v", names, want)
 	}
+	descriptions := f.forgejo.descriptionSnapshot()
+	sort.Strings(descriptions)
+	if want := []string{"forgejo-krunner:krunner:ubuntu:1:1", "forgejo-krunner:krunner:ubuntu:2:1"}; !stringSliceEqual(descriptions, want) {
+		t.Fatalf("Forgejo registration descriptions = %v, want %v", descriptions, want)
+	}
 	if f.forgejo.rejectedEphemeralCount() != 0 {
 		t.Fatalf("fake Forgejo rejected %d non-ephemeral registrations", f.forgejo.rejectedEphemeralCount())
 	}
@@ -938,8 +968,9 @@ func TestReconcileCleanup(t *testing.T) {
 			{ID: 11, Name: "krunner-e-ubuntu-10-1"},
 			{ID: 13, Name: "krunner-e-ubuntu-12-1"},
 			{ID: 15, Name: "krunner-e-ubuntu-14-1"},
-			{ID: 99, Name: "krunner-e-ubuntu-99-1"},
+			{ID: 99, Name: "krunner-e-ubuntu-99-1", Description: runnerRegistrationMarker(testNamespace, testRunnerPoolName, 99, 1)},
 			{ID: 50, Name: "manual-runner"},
+			{ID: 98, Name: "krunner-e-ubuntu-98-1", Description: "foreign"},
 		},
 	)
 	f.reconcile()
@@ -975,7 +1006,7 @@ func TestReconcileCleanup(t *testing.T) {
 			t.Fatalf("expected Forgejo registration %d to be deleted; deleted=%v", id, deletedIDs)
 		}
 	}
-	for _, id := range []int64{13, 50} {
+	for _, id := range []int64{13, 50, 98} {
 		if deleted[id] {
 			t.Fatalf("Forgejo registration %d must not be deleted; deleted=%v", id, deletedIDs)
 		}
@@ -983,6 +1014,9 @@ func TestReconcileCleanup(t *testing.T) {
 	names := f.forgejo.runnerNames()
 	if !containsString(names, "manual-runner") {
 		t.Fatalf("manual-runner missing from fake Forgejo runners: %v", names)
+	}
+	if !containsString(names, "krunner-e-ubuntu-98-1") {
+		t.Fatalf("foreign registration krunner-e-ubuntu-98-1 missing from fake Forgejo runners: %v", names)
 	}
 	if !containsString(names, "krunner-e-ubuntu-12-1") {
 		t.Fatalf("live registration krunner-e-ubuntu-12-1 missing from fake Forgejo runners: %v", names)
@@ -994,6 +1028,159 @@ func TestReconcileCleanup(t *testing.T) {
 	}
 	if runnerPool.Status.WaitingJobs != 0 {
 		t.Fatalf("RunnerPool waitingJobs = %d, want 0", runnerPool.Status.WaitingJobs)
+	}
+}
+
+func TestRunnerDiagnostics(t *testing.T) {
+	cases := []struct {
+		name        string
+		mutate      func(*v1.Pod)
+		wantStatus  metav1.ConditionStatus
+		wantReason  string
+		wantMessage string
+	}{
+		{
+			name: "unschedulable",
+			mutate: func(pod *v1.Pod) {
+				pod.Status.Conditions = []v1.PodCondition{{
+					Type:   v1.PodScheduled,
+					Status: v1.ConditionFalse,
+					Reason: v1.PodReasonUnschedulable,
+				}}
+			},
+			wantStatus:  metav1.ConditionFalse,
+			wantReason:  ReasonRunnerUnschedulable,
+			wantMessage: "Pod krunner/runner-live cannot schedule; check Linux amd64 capacity, taints and resource limits",
+		},
+		{
+			name: "image pull blocked",
+			mutate: func(pod *v1.Pod) {
+				pod.Status.InitContainerStatuses = []v1.ContainerStatus{{
+					Name:  "plugin",
+					Ready: false,
+					State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: "ErrImagePull"}},
+				}}
+			},
+			wantStatus:  metav1.ConditionFalse,
+			wantReason:  ReasonImagePullBlocked,
+			wantMessage: "Cannot pull the image for the plugin container in Pod krunner/runner-live; check the published digest, registry and pull Secret",
+		},
+		{
+			name: "container startup failed",
+			mutate: func(pod *v1.Pod) {
+				pod.Status.ContainerStatuses = []v1.ContainerStatus{{
+					Name:  "runner",
+					Ready: false,
+					State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: "CreateContainerConfigError"}},
+				}}
+			},
+			wantStatus:  metav1.ConditionFalse,
+			wantReason:  ReasonContainerStartupFailed,
+			wantMessage: "Cannot start the runner container in Pod krunner/runner-live; check Pod events, Secret and ConfigMap projections",
+		},
+		{
+			name: "container restarting",
+			mutate: func(pod *v1.Pod) {
+				pod.Status.ContainerStatuses = []v1.ContainerStatus{{
+					Name:  "runner",
+					Ready: false,
+					State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+				}}
+			},
+			wantStatus:  metav1.ConditionFalse,
+			wantReason:  ReasonContainerRestarting,
+			wantMessage: "The runner container in Pod krunner/runner-live is restarting; check its previous logs and termination reason",
+		},
+		{
+			name:        "pending without failures",
+			wantStatus:  metav1.ConditionFalse,
+			wantReason:  ReasonRunnerPending,
+			wantMessage: "Runner Pod krunner/runner-live is pending; check scheduling, image pulls and events",
+		},
+		{
+			name: "running and ready",
+			mutate: func(pod *v1.Pod) {
+				pod.Status.Phase = v1.PodRunning
+				pod.Status.InitContainerStatuses = []v1.ContainerStatus{{Name: "plugin", Ready: true}}
+				pod.Status.ContainerStatuses = []v1.ContainerStatus{{Name: "runner", Ready: true}}
+			},
+			wantStatus:  metav1.ConditionTrue,
+			wantReason:  ReasonReconciled,
+			wantMessage: "no runner Pod failures",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pod := testSeededRunnerPod("runner-live", testRunnerPoolName, 12, 1, 13, v1.PodPending, types.UID("uid-live"))
+			if tc.mutate != nil {
+				tc.mutate(pod)
+			}
+
+			f := newControllerFixture(t,
+				[]runtime.Object{pod},
+				[]runtime.Object{
+					testRunnerPoolCR(t, testRunnerPoolName, testRunnerLabel, testImage("job"), 2, ""),
+				},
+				[]Job{
+					{ID: 12, Attempt: 1, Handle: "h12", RepoID: 1, RunsOn: []string{testRunnerLabel}, Status: "running"},
+				},
+				nil,
+			)
+			f.reconcile()
+
+			runnerPool := f.runnerPool(testRunnerPoolName)
+			requireReadyCondition(t, runnerPool.Status.Conditions, metav1.ConditionTrue, ReasonReconciled)
+			cond := findCondition(t, runnerPool.Status.Conditions, ConditionRunnerReady)
+			if cond.Status != tc.wantStatus || cond.Reason != tc.wantReason || cond.Message != tc.wantMessage {
+				t.Fatalf("RunnerReady condition = {status=%s reason=%s message=%q}, want {status=%s reason=%s message=%q}",
+					cond.Status, cond.Reason, cond.Message, tc.wantStatus, tc.wantReason, tc.wantMessage)
+			}
+			if got := len(f.runnerPods()); got != 1 {
+				t.Fatalf("runner Pod count = %d, want 1", got)
+			}
+			if got := f.forgejo.registrationCount(); got != 0 {
+				t.Fatalf("Forgejo registration count = %d, want 0", got)
+			}
+		})
+	}
+}
+
+func TestReconcileDebugLogging(t *testing.T) {
+	var out bytes.Buffer
+	if err := logging.Configure(&out, "debug"); err != nil {
+		t.Fatalf("configure debug logging: %v", err)
+	}
+	t.Cleanup(func() { _ = logging.Configure(io.Discard, "info") })
+
+	f := newControllerFixture(t,
+		nil,
+		[]runtime.Object{
+			testRunnerPoolCR(t, testRunnerPoolName, testRunnerLabel, testImage("job"), 1, ""),
+		},
+		[]Job{
+			{ID: 7, Attempt: 1, Handle: "h7", RepoID: 1, RunsOn: []string{testRunnerLabel}, Status: "waiting"},
+		},
+		nil,
+	)
+	f.reconcile()
+	logged := out.String()
+	for _, want := range []string{
+		"reconcile started",
+		"reconcile runners started",
+		"waiting job",
+		"creating ephemeral runner",
+		"created ephemeral runner",
+		"created runner token Secret",
+		"created runner Pod",
+		"reconcile finished",
+	} {
+		if !strings.Contains(logged, want) {
+			t.Fatalf("debug log output missing %q:\n%s", want, logged)
+		}
+	}
+	if strings.Contains(logged, "token-1001") {
+		t.Fatalf("debug log output leaked runner token:\n%s", logged)
 	}
 }
 
