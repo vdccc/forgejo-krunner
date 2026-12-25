@@ -31,6 +31,7 @@ for f in "$work/base" "$work/builder" "$work/combined"; do
 done
 ! grep -Fq 'kind: BuildKitPool' "$work/base"
 grep -Fq 'kind: BuildKitPool' "$work/builder"
+grep -Fq 'storageSize: "32Gi"' "$work/builder"
 grep -Fq 'kind: BuildKitPool' "$work/combined"
 grep -Fq 'buildkitPool: "default"' "$work/combined"
 for bad in '' 'forgejoScope=bad' 'logLevel=verbose' 'pluginImage=latest' 'jobImage=latest' \

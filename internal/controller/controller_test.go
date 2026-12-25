@@ -1184,6 +1184,22 @@ func TestReconcileDebugLogging(t *testing.T) {
 	}
 }
 
+func TestBuildKitGCKeepStorage(t *testing.T) {
+	cases := []struct {
+		size string
+		want string
+	}{
+		{"16Gi", "1717,1717,12025"},
+		{"20Gi", "2147,2147,15032"},
+		{"32Gi", "3435,3435,24051"},
+	}
+	for _, tc := range cases {
+		if got := bkGCKeepStorage(resource.MustParse(tc.size)); got != tc.want {
+			t.Fatalf("bkGCKeepStorage(%s) = %q, want %q", tc.size, got, tc.want)
+		}
+	}
+}
+
 func TestBuildKitShards(t *testing.T) {
 	t.Run("shards and client certificate", func(t *testing.T) {
 		ctx := context.Background()
@@ -1288,6 +1304,7 @@ func TestBuildKitShards(t *testing.T) {
 			}
 			requireArgToken(t, "Deployment "+name, container.Args, "--addr=tcp://0.0.0.0:1234")
 			requireArgToken(t, "Deployment "+name, container.Args, "--tlscacert=/tls/ca.crt")
+			requireArgToken(t, "Deployment "+name, container.Args, "--oci-worker-gc-keepstorage=1717,1717,12025")
 			if container.SecurityContext == nil ||
 				container.SecurityContext.SeccompProfile == nil || container.SecurityContext.SeccompProfile.Type != v1.SeccompProfileTypeUnconfined ||
 				container.SecurityContext.AppArmorProfile == nil || container.SecurityContext.AppArmorProfile.Type != v1.AppArmorProfileTypeUnconfined {

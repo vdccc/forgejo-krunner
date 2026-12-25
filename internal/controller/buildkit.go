@@ -99,6 +99,22 @@ func (c *Controller) reconcileBuildKitPools(ctx context.Context, pools []*BuildK
 	return results, joined
 }
 
+// bkGCKeepStorage renders BuildKit's --oci-worker-gc-keepstorage value in
+// decimal MB: "Reserved[,Free[,Maximum]]". Reserved is the minimum cache kept,
+// Free is the free-space target, and Maximum caps cache usage. Keep 30% of the
+// claim for active build layers and extraction outside the cache cap.
+func bkGCKeepStorage(storage resource.Quantity) string {
+	total := storage.Value()
+	percent := func(p int64) int64 {
+		mb := total * p / 100 / 1e6
+		if mb < 1 {
+			return 1
+		}
+		return mb
+	}
+	return fmt.Sprintf("%d,%d,%d", percent(10), percent(10), percent(70))
+}
+
 func bkValidatePool(p *BuildKitPool) (resource.Quantity, string) {
 	if !validDNSLabel(p.Name) {
 		return resource.Quantity{}, "metadata.name must be a lowercase DNS label of at most 40 characters"
@@ -135,7 +151,7 @@ func (c *Controller) bkEnsureShard(ctx context.Context, p *BuildKitPool, index i
 		errs = append(errs, fmt.Errorf("service %s: %w", name, err))
 	}
 	if hash != "" {
-		if err := c.bkEnsureDeployment(ctx, p, index, hash); err != nil {
+		if err := c.bkEnsureDeployment(ctx, p, index, hash, storage); err != nil {
 			errs = append(errs, fmt.Errorf("deployment %s: %w", name, err))
 		}
 	}
@@ -244,8 +260,8 @@ func (c *Controller) bkEnsureService(ctx context.Context, p *BuildKitPool, index
 	return err
 }
 
-func (c *Controller) bkEnsureDeployment(ctx context.Context, p *BuildKitPool, index int32, tlsHash string) error {
-	desired := bkDeployment(c.config, p.Name, index, tlsHash)
+func (c *Controller) bkEnsureDeployment(ctx context.Context, p *BuildKitPool, index int32, tlsHash string, storage resource.Quantity) error {
+	desired := bkDeployment(c.config, p.Name, index, tlsHash, storage)
 	deployments := c.client.AppsV1().Deployments(c.config.Namespace)
 	existing, err := deployments.Get(ctx, desired.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -276,7 +292,7 @@ func (c *Controller) bkEnsureDeployment(ctx context.Context, p *BuildKitPool, in
 	return err
 }
 
-func bkDeployment(config Config, buildkitPool string, index int32, tlsHash string) *appsv1.Deployment {
+func bkDeployment(config Config, buildkitPool string, index int32, tlsHash string, storage resource.Quantity) *appsv1.Deployment {
 	name := buildkitShardName(buildkitPool, index)
 	labels := shardLabels(buildkitPool, index)
 	tlsMode := new(int32(0440))
@@ -316,7 +332,7 @@ func bkDeployment(config Config, buildkitPool string, index int32, tlsHash strin
 							"--tlskey=/tls/tls.key",
 							"--oci-worker-no-process-sandbox",
 							"--oci-worker-gc=true",
-							"--oci-worker-gc-keepstorage=2000,2000,14000",
+							"--oci-worker-gc-keepstorage=" + bkGCKeepStorage(storage),
 						},
 						SecurityContext: &v1.SecurityContext{
 							SeccompProfile:  &v1.SeccompProfile{Type: v1.SeccompProfileTypeUnconfined},

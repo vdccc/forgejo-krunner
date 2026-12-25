@@ -30,5 +30,5 @@ defaultBuildkitPool:
   name: default
   shards: 1
   slotsPerShard: 1
-  storageSize: 16Gi
+  storageSize: 32Gi
   storageClassName: ''
