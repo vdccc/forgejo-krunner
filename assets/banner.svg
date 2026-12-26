@@ -1,86 +1,84 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="title desc">
-  <title id="title">KRunner — Forgejo Actions on Kubernetes</title>
-  <desc id="desc">An orange and ivory express train races across a mountain pass against a striped setting sun.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="556" viewBox="0 0 960 556" role="img" aria-labelledby="title desc" font-family="Arial, 'Liberation Sans', sans-serif" fill="#e6fcff">
+  <title id="title">KRunner: one Forgejo Actions workflow, three Kubernetes jobs</title>
+  <desc id="desc">The controller polls Forgejo and starts three runner Pods. Each runner's sidecar creates a separate job Pod. The test job needs no builder. API and web builds each use a different BuildKit shard over mutual TLS, with a persistent cache per shard.</desc>
   <defs>
-    <linearGradient id="sky" x2="0.92" y2="0.36">
-      <stop stop-color="#0c1631"/><stop offset=".52" stop-color="#162951"/><stop offset="1" stop-color="#705581"/>
-    </linearGradient>
-    <linearGradient id="sun" x2="0" y2="1">
-      <stop stop-color="#ffe098"/><stop offset=".5" stop-color="#ff9553"/><stop offset="1" stop-color="#ff5250"/>
-    </linearGradient>
-    <linearGradient id="glass" x2=".8" y2=".35">
-      <stop stop-color="#77d2e7"/><stop offset=".6" stop-color="#305981"/><stop offset="1" stop-color="#102447"/>
-    </linearGradient>
-    <clipPath id="frame"><rect width="1200" height="360" rx="20"/></clipPath>
-    <clipPath id="disc"><circle cx="933" cy="158" r="133"/></clipPath>
-    <path id="star" d="M0-9 1.7-1.7 9 0 1.7 1.7 0 9-1.7 1.7-9 0-1.7-1.7Z"/>
-    <g id="pine"><path d="M0 0-2-9-13-7-6-21-11-18-5-32-8-30 0-53 8-30 5-32 11-18 6-21 13-7 2-9 1 0Z"/></g>
-    <g id="window"><rect width="29" height="21" rx="4" fill="#142244"/><path d="M5 2h10L6 19H2V5Z" fill="#305479"/></g>
-  </defs>
-  <g clip-path="url(#frame)">
-    <path fill="url(#sky)" d="M0 0h1200v360H0z"/>
-    <g fill="#fef0ce">
-      <use xlink:href="#star" transform="translate(620 83) scale(.8)"/>
-      <use xlink:href="#star" transform="translate(1135 48) scale(.65)"/>
-      <use xlink:href="#star" transform="translate(529 46) scale(.5)"/>
-      <use xlink:href="#star" transform="translate(152 52) scale(.5)"/>
-      <g opacity=".8">
-        <circle cx="43" cy="125" r="2"/><circle cx="82" cy="72" r="1.5"/><circle cx="352" cy="48" r="2"/>
-        <circle cx="460" cy="81" r="1.5"/><circle cx="578" cy="22" r="1"/><circle cx="730" cy="34" r="2"/>
-        <circle cx="663" cy="119" r="1.4"/><circle cx="842" cy="28" r="1"/><circle cx="1080" cy="78" r="2"/>
+    <path id="n" d="M0 92V22h56l13 13v57H49V43l-3-3H20v52Z"/>
+    <pattern id="pins" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1" fill="#235072"/>
+    </pattern>
+    <filter id="neon" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3.5"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <g id="down" fill="currentColor"><path d="M-8-11 0 0 8-11Z"/></g>
+    <g id="lane">
+      <use xlink:href="#down" y="188" color="#a3ff3a"/>
+      <path d="M-128 210l16-16h240v65l-16 16h-240Z" fill="#0c2231" stroke="#41eaff" stroke-width="2"/>
+      <g transform="translate(-88 234)" fill="none" stroke="#5afaff" stroke-width="2.5" stroke-linejoin="round">
+        <path d="m0-25 23 12V13L0 25l-23-12v-26Z M-23-13 0 0l23-13M0 0v25"/>
+        <path d="m-11-19 23 12v26"/><path d="m-17 1 11 6m-11 1 11 6" stroke="#a3ff3a"/>
       </g>
-      <path d="m666 91 129-48-126 52z"/><circle cx="666" cy="93" r="3"/>
+      <text x="-46" y="230" font-weight="bold" font-size="28">Runner Pod</text>
+      <text x="-46" y="258" fill="#9dd7e8" font-size="22">runner + plugin</text>
+      <path d="M0 275v41" stroke="#44edff" stroke-width="3"/>
+      <use xlink:href="#down" y="320" color="#44edff"/>
+      <path d="M-128 341l16-16h240v66l-16 16h-240Z" fill="#0b1c2b" stroke="#42e9fb" stroke-width="2"/>
+      <g transform="translate(-88 366)" stroke-linejoin="round">
+        <path d="M-22-19h44v38h-44Z" fill="#040b17" stroke="#46eaf4" stroke-width="2"/>
+        <path d="M-22-10h44M-17-15h3m4 0h3" stroke="#46eaf4" stroke-width="2"/>
+        <path d="m-13-4 8 8-8 8m11-1h13" fill="none" stroke="#a3ff3a" stroke-width="3.5"/>
+      </g>
+      <text x="-46" y="360" font-size="28" font-weight="bold">Job Pod</text>
     </g>
-    <g clip-path="url(#disc)">
-      <path fill="url(#sun)" d="M798 25h270v69H798z M798 96h270v17H798z M798 116h270v15H798z M798 135h270v13H798z M798 153h270v11H798z M798 170h270v10H798z M798 187h270v8H798z M798 203h270v6H798z M798 217h270v5H798z"/>
+    <g id="builder">
+      <path d="M0 407v43" stroke="#ff58de" stroke-width="3"/>
+      <use xlink:href="#down" y="455" color="#ff58de"/>
+      <text x="14" y="437" font-size="20" fill="#ff97e8">mTLS</text>
+      <g transform="translate(-88 495)" stroke="#ff69e0" stroke-width="2.5" fill="#240f32">
+        <path d="M-21-15v31a21 8 0 0 0 42 0v-31Z"/>
+        <path d="M-21-5a21 8 0 0 0 42 0M-21 6a21 8 0 0 0 42 0"/>
+        <ellipse cy="-15" rx="21" ry="8" fill="#562052"/>
+      </g>
+      <text x="-46" y="516" font-size="22" fill="#efb6e8">cache PVC</text>
+      <path d="M-128 476v-15h15m226 69h15v-15" fill="none" stroke="#fa62da" stroke-width="2"/>
     </g>
-    <path fill="#ffb675" opacity=".7" d="m700 118 218-4-55 5z M990 89l218-3-88 5z M635 160l239-6-105 7z"/>
-    <path fill="#68567f" d="m510 276 118-74 55-22 52-45 44 14 71-52 40 36 27-9 67 34 56-30 34 4 54-41 72 26v243H510z"/>
-    <path fill="#ffbd96" d="m778 150 72-53 40 36-39-21-16 20 2-14-31 27 5-12z M1074 132l54-41 72 26-66-12-17 13 3-10z"/>
-    <path fill="#314475" d="m0 275 98-30 146 40 110-26 82 18 97-40 65-10 91-50 37 17 68-29 85 27 97-43 83 16 141-55v250H0z"/>
-    <path fill="#1c325b" d="m0 229 76 41 61-4 72 29 92-10 31 16 79-19 107 9 115-41 45-9 119-44 105 27 298-95v231H0z"/>
-    <g fill="#101f40">
-      <path d="M0 278 151 313 273 306 394 329 575 291 830 268 1200 157v203H0Z"/>
-      <use xlink:href="#pine" transform="translate(18 300) scale(1.7)"/><use xlink:href="#pine" transform="translate(49 299) scale(.9)"/>
-      <use xlink:href="#pine" transform="translate(76 309) scale(1.3)"/><use xlink:href="#pine" transform="translate(105 312) scale(.7)"/>
-      <use xlink:href="#pine" transform="translate(275 316) scale(.65)"/><use xlink:href="#pine" transform="translate(315 322) scale(.5)"/>
-      <use xlink:href="#pine" transform="translate(505 314) scale(.85)"/><use xlink:href="#pine" transform="translate(543 306) scale(1.2)"/>
-      <use xlink:href="#pine" transform="translate(567 305) scale(.75)"/><use xlink:href="#pine" transform="translate(595 299) scale(1.55)"/>
-      <use xlink:href="#pine" transform="translate(628 288) scale(.95)"/>
-    </g>
-    <!-- The viaduct and carriage converge toward the right edge. -->
-    <path fill="#09152e" d="M380 360 1200 192v43L690 360Z M803 315l45-11-5 56h-35z M1062 255l33-6-4 111h-23z"/>
-    <path fill="#6092ae" d="M375 360 1200 191v4L403 360z M555 360l645-145v3L582 360z"/>
-    <path fill="#f6874f" d="m625 298 575-110v10L657 311z"/>
-    <path fill="#0a1832" d="m652 302 43-30 505-111v30L723 289z"/>
-    <path fill="#ffeec9" d="M1200 105 867 150c-51 7-75 18-110 48l-51 39c-41 13-88 33-101 47-11 13 10 22 47 20 47-3 116-17 168-27l380-75z"/>
-    <path fill="#ffc574" d="M1200 105 867 150c-51 7-75 18-110 48l-51 39 61-39c38-25 55-32 102-40l331-48z"/>
-    <path fill="#ff663d" d="M603 295c34 11 109-8 186-37l76-28 335-60v26l-375 73c-58 12-132 30-173 33-24 2-42-1-49-7Z"/>
-    <path fill="#c1443b" d="m709 297 117-32 374-72v10L811 281Z"/>
-    <path fill="#102447" d="m692 243 65-45q37-32 81-36l-31 32q-18 20-40 27z"/>
-    <path fill="url(#glass)" d="m710 234 51-35q26-23 65-32l-29 25q-23 17-44 24z"/>
-    <path fill="#102447" d="m775 214 47-42q9-8 20-9l41-6-13 47-82 15q-17 3-13-5Z"/>
-    <path fill="url(#glass)" d="m787 213 39-36q8-8 16-9l21-3-12 36z"/>
-    <path fill="#ff683d" d="M875 158 1200 113v8l-327 46Z"/>
-    <path fill="#1e385b" d="m889 172 311-45v34l-318 54z"/>
-    <g transform="matrix(1 -.155 -.11 1 895 180)">
-      <use xlink:href="#window"/><use xlink:href="#window" x="37"/><use xlink:href="#window" x="74"/>
-      <use xlink:href="#window" x="111"/><use xlink:href="#window" x="181"/><use xlink:href="#window" x="218"/>
-      <use xlink:href="#window" x="255"/><use xlink:href="#window" x="292"/>
-    </g>
-    <path fill="#101d38" d="m1056 124 10-1-6 107-12 3z"/>
-    <path fill="#ffd09b" d="m701 242 67-19-60 24-73 26z"/>
-    <path fill="#142444" d="M608 281q24-18 65-23l-15 14-50 14z"/>
-    <path fill="#fff9d8" d="m625 276 38-13-10 7z M610 281l-194 43 198-39Z"/>
-    <path fill="#ffc46a" d="m756 315 444-98v3z M525 358l165-40-54 17z M963 290l237-65v7z"/>
-    <!-- Wordmark -->
-    <g transform="translate(77 0) skewX(-10)" font-family="Arial, 'Liberation Sans', sans-serif" font-size="126" font-weight="900" letter-spacing="-7">
-      <text x="12" y="186" fill="#fff3d7"><tspan fill="#ff7845">K</tspan>Runner</text>
-    </g>
-    <g transform="translate(82 82) skewX(-30)" fill="#ff7845">
-      <path d="M0 0h14v10H0z M20 0h14v10H20z M40 0h14v10H40z"/>
-      <path fill="#ffc46a" d="M60 0h73l-73 10z"/>
-    </g>
-    <text x="62" y="235" font-family="Arial, 'Liberation Sans', sans-serif" font-weight="bold" font-size="31" fill="#fff3d7">Forgejo Actions on Kubernetes</text>
+  </defs>
+  <rect width="960" height="556" rx="12" fill="#060d1b"/>
+  <rect width="960" height="556" rx="12" fill="url(#pins)" opacity=".55"/>
+  <g fill="none" stroke="#1a4b67" stroke-width="1.5">
+    <path d="M0 30h32l14 14m-46-3h28l11 11M960 74h-42l-34-34h-21m97 44h-46l-35-35h-16M0 481h19l22-22h17M0 492h25l24-24h8"/>
+    <path d="M0 142h87l29 29h18m826-29h-86l-29 29h-18M310 540l15-15V313l11-11v-98m314 336-15-15V313l-11-11v-98"/>
+    <circle cx="46" cy="44" r="4"/><circle cx="863" cy="40" r="4"/><circle cx="863" cy="49" r="4"/>
+  </g>
+  <g transform="translate(93 72)" fill="none" stroke="#a3ff3a" stroke-width="5">
+    <path d="M-15-19v37m0 1c0-31 34-8 34-39"/>
+    <circle cx="-15" cy="-28" r="8"/><circle cx="19" cy="-28" r="8"/><circle cx="-15" cy="28" r="8"/>
+  </g>
+  <text x="137" y="70" font-size="36" font-weight="bold">Forgejo Actions</text>
+  <text x="138" y="105" font-size="24" fill="#befb81">1 workflow, 3 jobs</text>
+  <path d="M427 73h99m-11-8 11 8-11 8" fill="none" stroke="#a3ff3a" stroke-width="3"/>
+  <g transform="translate(552 31) scale(.52 .49)" fill="#e2ffff" fill-rule="evenodd">
+    <path fill="#a3ff3a" d="M0 0h21v36h11L60 0h26L50 45l37 47H60L32 55H21v37H0Z"/>
+    <path transform="translate(98)" d="M0 0h65l14 14v31L65 59h-6l24 33H57L35 60H21v32H0Zm21 19v22h33l4-4V23l-4-4Z"/>
+    <path transform="translate(190)" d="M0 22h20v49l3 3h26V22h20v70H13L0 79Z"/>
+    <use xlink:href="#n" x="272"/><use xlink:href="#n" x="354"/>
+    <path transform="translate(436)" d="M0 35 13 22h44l13 13v29H20v8l4 4h46v16H13L0 79Zm20 14h30v-7l-4-4H24l-4 4Z"/>
+    <path transform="translate(519)" d="M0 92V22h20v10l10-10h28v20H31L20 53v39Z"/>
+  </g>
+  <text x="552" y="108" font-size="24" fill="#befb81">Kubernetes controller</text>
+  <g fill="none" stroke="#a3ff3a" stroke-width="3">
+    <path d="M700 121v26H188l-18 18v17m310-35v35m220-35h72l18 18v17"/>
+    <g filter="url(#neon)" fill="#a3ff3a"><circle cx="700" cy="147" r="4"/><circle cx="480" cy="147" r="4"/></g>
+  </g>
+  <use xlink:href="#lane" x="170"/><use xlink:href="#lane" x="480"/><use xlink:href="#lane" x="790"/>
+  <g font-size="24" fill="#90f4ff">
+    <text x="124" y="390">Run tests</text><text x="434" y="390">Build API</text><text x="744" y="390">Build web</text>
+  </g>
+  <path d="M170 407v40l-18 18H90v10" fill="none" stroke="#47eafe" stroke-width="3"/>
+  <circle cx="90" cy="494" r="19" fill="#102637" stroke="#a3ff3a" stroke-width="2"/>
+  <path d="m80 494 7 7 13-15" stroke="#a3ff3a" stroke-width="4" fill="none"/>
+  <text x="123" y="502" font-size="25" font-weight="bold">No builder</text>
+  <use xlink:href="#builder" x="480"/><use xlink:href="#builder" x="790"/>
+  <g font-size="27" font-weight="bold" fill="#ffa1ee">
+    <text x="434" y="489">BuildKit 0</text><text x="744" y="489">BuildKit 1</text>
   </g>
 </svg>

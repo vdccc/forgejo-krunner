@@ -1,8 +1,10 @@
-![KRunner — Forgejo Actions on Kubernetes](assets/banner.svg)
+![KRunner on Kubernetes: one Forgejo Actions workflow fans out to three runner Pods, each with a separate job Pod. The API and web jobs use different BuildKit shards. Tests run without a builder.](assets/banner.svg)
 
 # Keep the build cache. Skip the idle runners.
 
-KRunner starts a fresh Forgejo Runner and a non-root Ubuntu Pod for each job on your Kubernetes cluster. Steps share a workspace. When the job ends, KRunner removes both Pods and unregisters the runner.
+KRunner starts a fresh Forgejo Runner for each job, not each step. Its plugin runs the steps in a separate, non-root Ubuntu Pod with a shared workspace. When the job ends, KRunner removes both Pods and unregisters the runner.
+
+In the [multi-pool example](examples/multiple-pools/values.yaml) above, tests run on `ubuntu-latest` while two `image-build` jobs run in parallel. Each build gets a different BuildKit shard with its own persistent cache.
 
 **[Install with Helm](docs/guide.md#install)** · [Run your first workflow](docs/guide.md#run-a-first-workflow) · [See how it works](docs/guide.md#how-it-works)
 
@@ -18,9 +20,9 @@ jobs:
       - run: cat message
 ```
 
-Start with [one job at a time](examples/minimal/values.yaml). When you need more capacity, [set a concurrency limit per label](examples/multiple-pools/values.yaml). Jobs wait in Forgejo until a slot opens.
+Start with [one job at a time](examples/minimal/values.yaml). Set a concurrency limit per label and extra jobs wait in Forgejo until a slot opens.
 
-**Building container images?** [Enable rootless BuildKit](examples/buildkit/values.yaml) to reuse cached layers across jobs without mounting the host Docker socket. The workspace disappears after each run. The build cache stays on disk.
+**Building container images?** [Enable rootless BuildKit](examples/buildkit/values.yaml) to reuse cached layers without mounting the host Docker socket.
 
 ## Before you install
 
