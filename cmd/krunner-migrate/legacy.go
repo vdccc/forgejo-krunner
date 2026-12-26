@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -18,9 +19,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-func (p inventory) record(r *object, u *unstructured.Unstructured) error {
+func (m *migration) record(ctx context.Context, r *object, u *unstructured.Unstructured) error {
+	p := &m.plan
 	switch r.Resource {
 	case "deployments":
 		var d appsv1.Deployment
@@ -34,7 +37,7 @@ func (p inventory) record(r *object, u *unstructured.Unstructured) error {
 	case "persistentvolumeclaims":
 		return p.recordClaim(r, u)
 	case "secrets":
-		if !legacyTLS(*r, u) {
+		if !m.legacyTLS(ctx, *r, u) {
 			return failed("unverified generated TLS material in", *r)
 		}
 	}
@@ -81,9 +84,37 @@ func (p inventory) legacyDeployment(r object, d *appsv1.Deployment) bool {
 		slices.Equal(c.Command, []string{"/usr/local/bin/forgejo-krunner-controller"}) && slices.Equal(c.Args, args)
 }
 
-func legacyTLS(r object, u *unstructured.Unstructured) bool {
+// Early chart installs bootstrapped the signer with cert-manager. Accept the
+// controller's retained copy only after both issuer and certificate are gone.
+func (m *migration) retiredSigner(ctx context.Context, s *v1.Secret) bool {
+	a := s.Annotations
+	if s.Type != v1.SecretTypeTLS || s.Name != "buildkit-ca" || len(s.Data) != 3 ||
+		!bytes.Equal(s.Data[profile.KeyCA], s.Data[profile.KeyCert]) ||
+		a["cert-manager.io/certificate-name"] != s.Name ||
+		a["cert-manager.io/issuer-kind"] != "Issuer" || a["cert-manager.io/issuer-name"] != "buildkit-bootstrap" {
+		return false
+	}
+	for _, kind := range []string{"certificates", "issuers"} {
+		gvr := schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: kind}
+		items, err := m.dyn.Resource(gvr).Namespace(s.Namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return false
+		}
+		for i := range items.Items {
+			obj := &items.Items[i]
+			name, _, _ := unstructured.NestedString(obj.Object, "spec", "secretName")
+			ca, _, _ := unstructured.NestedString(obj.Object, "spec", "ca", "secretName")
+			if name == s.Name || ca == s.Name || obj.GetName() == a["cert-manager.io/issuer-name"] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (m *migration) legacyTLS(ctx context.Context, r object, u *unstructured.Unstructured) bool {
 	var s v1.Secret
-	if runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &s) != nil || s.Type != v1.SecretTypeOpaque {
+	if runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &s) != nil {
 		return false
 	}
 	pair, err := tls.X509KeyPair(s.Data[profile.KeyCert], s.Data[profile.KeyKey])
@@ -96,10 +127,11 @@ func legacyTLS(r object, u *unstructured.Unstructured) bool {
 	}
 	const authority = "Forgejo KRunner BuildKit CA"
 	if r.Name == "buildkit-ca" {
-		return len(s.Data) == 2 && cert.IsCA && cert.Subject.CommonName == authority && cert.CheckSignatureFrom(cert) == nil
+		owned := s.Type == v1.SecretTypeOpaque && len(s.Data) == 2 || m.retiredSigner(ctx, &s)
+		return owned && cert.IsCA && cert.Subject.CommonName == authority && cert.CheckSignatureFrom(cert) == nil
 	}
 	block, _ := pem.Decode(s.Data[profile.KeyCA])
-	if block == nil || len(s.Data) != 3 || cert.IsCA {
+	if s.Type != v1.SecretTypeOpaque || block == nil || len(s.Data) != 3 || cert.IsCA {
 		return false
 	}
 	ca, err := x509.ParseCertificate(block.Bytes)

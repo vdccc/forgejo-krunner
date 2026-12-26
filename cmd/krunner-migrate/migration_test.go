@@ -17,11 +17,58 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
 )
+
+func TestRetiredBootstrapSigner(t *testing.T) {
+	certs := schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}
+	issuers := certs
+	issuers.Resource = "issuers"
+	client := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{certs: "CertificateList", issuers: "IssuerList"})
+	m := migration{dyn: client}
+	s := &v1.Secret{Type: v1.SecretTypeTLS, ObjectMeta: metav1.ObjectMeta{
+		Name: "buildkit-ca", Namespace: "krunner", Annotations: map[string]string{
+			"cert-manager.io/certificate-name": "buildkit-ca",
+			"cert-manager.io/issuer-kind":      "Issuer",
+			"cert-manager.io/issuer-name":      "buildkit-bootstrap",
+		}},
+		Data: map[string][]byte{"tls.crt": []byte("public"), "tls.key": []byte("private"), "ca.crt": []byte("other")},
+	}
+	if m.retiredSigner(t.Context(), s) {
+		t.Fatal("foreign trust root accepted")
+	}
+	s.Data["ca.crt"] = s.Data["tls.crt"]
+	if !m.retiredSigner(t.Context(), s) {
+		t.Fatal("retired bootstrap issuer blocked handoff")
+	}
+
+	for _, gvr := range []schema.GroupVersionResource{certs, issuers} {
+		spec := map[string]any{"secretName": s.Name}
+		kind := "Certificate"
+		if gvr == issuers {
+			kind, spec = "Issuer", map[string]any{"ca": spec}
+		}
+		live := &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "cert-manager.io/v1", "kind": kind, "spec": spec,
+			"metadata": map[string]any{"name": "live", "namespace": s.Namespace},
+		}}
+		api := client.Resource(gvr).Namespace(s.Namespace)
+		if _, err := api.Create(t.Context(), live, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if m.retiredSigner(t.Context(), s) {
+			t.Fatalf("active %s allowed signer retirement", kind)
+		}
+		if err := api.Delete(t.Context(), live.GetName(), metav1.DeleteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestNoLegacySecretBackup(t *testing.T) {
 	for _, data := range []string{

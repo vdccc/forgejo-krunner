@@ -204,7 +204,7 @@ func (m *migration) discover(ctx context.Context) error {
 			return failed("missing or conflicting legacy", *r)
 		}
 		r.UID = u.GetUID()
-		if err := p.record(r, u); err != nil {
+		if err := m.record(ctx, r, u); err != nil {
 			return err
 		}
 		if r.Resource == "secrets" {

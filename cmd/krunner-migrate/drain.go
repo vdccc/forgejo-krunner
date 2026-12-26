@@ -110,7 +110,7 @@ func (m *migration) live(ctx context.Context, r object, missingOK bool) (*unstru
 	if err != nil || r.UID == "" || !m.plan.owns(r, u) || fingerprint(u) != r.Digest {
 		return nil, failed("changed or missing", r)
 	}
-	if r.Resource == "secrets" && !legacyTLS(r, u) {
+	if r.Resource == "secrets" && !m.legacyTLS(ctx, r, u) {
 		return nil, failed("changed TLS ownership in", r)
 	}
 	return u, nil
