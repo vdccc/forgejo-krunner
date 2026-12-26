@@ -1,12 +1,12 @@
 # Forgejo Actions on Kubernetes: execution plugin design
 
-**Historical design review, not installation instructions.** For a new installation follow the [quickstart](README.md#install). For the previous controller chart use the [one-time migration](README.md#migrate-the-legacy-controller). The [chart guide](charts/forgejo-krunner/README.md) covers current grants, upgrades, drain and recovery.
+**Historical design review, not installation instructions.** For a new installation follow the [quickstart](docs/guide.md#install). For the previous controller chart use the [one-time migration](docs/guide.md#migrate-the-legacy-controller). The [chart guide](charts/forgejo-krunner/README.md) covers current grants, upgrades, drain and recovery.
 
 **Use stock Forgejo Runner v13.3.0 for trusted jobs only.** Its plugin API can keep one environment alive across steps, move files, stream output, report a process exit and tear down the environment. No Runner fork, second Actions client, Docker daemon, privileged job container or runtime socket is required. The plugin cannot implement Docker actions or guarantee cleanup after a crash through RPCs alone.
 
 **Current implementation:** the [controller](internal/controller) polls Forgejo and registers one ephemeral runner per eligible attempt. Runner and its [plugin sidecar](internal/plugin) share a private socket. The plugin invokes the [launcher](cmd/krunner-job) in a separate job Pod. The optional BuildKit pool assigns a shard to each bound job.
 
-This review covers the upstream revisions linked below. It distinguishes the protocol from proposed safeguards and acceptance tests. See [how it works](README.md#how-it-works) for the current execution model and limits.
+This review covers the upstream revisions linked below. It distinguishes the protocol from proposed safeguards and acceptance tests. See [how it works](docs/guide.md#how-it-works) for the current execution model and limits.
 
 ## What shipped
 

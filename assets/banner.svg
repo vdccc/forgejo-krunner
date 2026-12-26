@@ -1,32 +1,86 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="180" viewBox="0 0 1080 180" role="img" aria-labelledby="title">
-  <title id="title">Forgejo Actions → Kubernetes</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="title desc">
+  <title id="title">KRunner — Forgejo Actions on Kubernetes</title>
+  <desc id="desc">An orange and ivory express train races across a mountain pass against a striped setting sun.</desc>
   <defs>
-    <linearGradient id="ground">
-      <stop stop-color="#301f1b"/>
-      <stop offset=".5" stop-color="#111621"/>
-      <stop offset="1" stop-color="#102447"/>
+    <linearGradient id="sky" x2="0.92" y2="0.36">
+      <stop stop-color="#0c1631"/><stop offset=".52" stop-color="#162951"/><stop offset="1" stop-color="#705581"/>
     </linearGradient>
-    <linearGradient id="flow">
-      <stop stop-color="#ff9853"/>
-      <stop offset="1" stop-color="#75b7ff"/>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffe098"/><stop offset=".5" stop-color="#ff9553"/><stop offset="1" stop-color="#ff5250"/>
     </linearGradient>
+    <linearGradient id="glass" x2=".8" y2=".35">
+      <stop stop-color="#77d2e7"/><stop offset=".6" stop-color="#305981"/><stop offset="1" stop-color="#102447"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1200" height="360" rx="20"/></clipPath>
+    <clipPath id="disc"><circle cx="933" cy="158" r="133"/></clipPath>
+    <path id="star" d="M0-9 1.7-1.7 9 0 1.7 1.7 0 9-1.7 1.7-9 0-1.7-1.7Z"/>
+    <g id="pine"><path d="M0 0-2-9-13-7-6-21-11-18-5-32-8-30 0-53 8-30 5-32 11-18 6-21 13-7 2-9 1 0Z"/></g>
+    <g id="window"><rect width="29" height="21" rx="4" fill="#142244"/><path d="M5 2h10L6 19H2V5Z" fill="#305479"/></g>
   </defs>
-  <rect width="1080" height="180" rx="20" fill="url(#ground)"/>
-  <g fill="none" stroke="#ff9853" stroke-width="7">
-    <path d="M65 70v40m0-4c0-23 42-9 42-36"/>
-    <circle cx="65" cy="60" r="10"/>
-    <circle cx="107" cy="60" r="10"/>
-    <circle cx="65" cy="120" r="10"/>
-  </g>
-  <g font-family="DejaVu Sans, sans-serif" font-size="42" font-weight="700" letter-spacing="-1.6" fill="#fff">
-    <text x="142" y="105">Forgejo Actions</text>
-    <text x="739" y="105">Kubernetes</text>
-  </g>
-  <path fill="url(#flow)" d="M511 82h69V61l40 29-40 29V98h-69z"/>
-  <g transform="translate(674 90)" stroke="#75b7ff" stroke-width="5" fill="none" stroke-linejoin="round">
-    <path d="M0-43 34-27 42 10 19 39H-19L-42 10-34-27Z" fill="#15366a"/>
-    <circle r="24"/>
-    <path d="M0-32V0L25-20M31 7 0 0 14 29M-14 29 0 0-31 7M-25-20 0 0" stroke-linecap="round"/>
-    <circle r="6" fill="#15366a"/>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0h1200v360H0z"/>
+    <g fill="#fef0ce">
+      <use xlink:href="#star" transform="translate(620 83) scale(.8)"/>
+      <use xlink:href="#star" transform="translate(1135 48) scale(.65)"/>
+      <use xlink:href="#star" transform="translate(529 46) scale(.5)"/>
+      <use xlink:href="#star" transform="translate(152 52) scale(.5)"/>
+      <g opacity=".8">
+        <circle cx="43" cy="125" r="2"/><circle cx="82" cy="72" r="1.5"/><circle cx="352" cy="48" r="2"/>
+        <circle cx="460" cy="81" r="1.5"/><circle cx="578" cy="22" r="1"/><circle cx="730" cy="34" r="2"/>
+        <circle cx="663" cy="119" r="1.4"/><circle cx="842" cy="28" r="1"/><circle cx="1080" cy="78" r="2"/>
+      </g>
+      <path d="m666 91 129-48-126 52z"/><circle cx="666" cy="93" r="3"/>
+    </g>
+    <g clip-path="url(#disc)">
+      <path fill="url(#sun)" d="M798 25h270v69H798z M798 96h270v17H798z M798 116h270v15H798z M798 135h270v13H798z M798 153h270v11H798z M798 170h270v10H798z M798 187h270v8H798z M798 203h270v6H798z M798 217h270v5H798z"/>
+    </g>
+    <path fill="#ffb675" opacity=".7" d="m700 118 218-4-55 5z M990 89l218-3-88 5z M635 160l239-6-105 7z"/>
+    <path fill="#68567f" d="m510 276 118-74 55-22 52-45 44 14 71-52 40 36 27-9 67 34 56-30 34 4 54-41 72 26v243H510z"/>
+    <path fill="#ffbd96" d="m778 150 72-53 40 36-39-21-16 20 2-14-31 27 5-12z M1074 132l54-41 72 26-66-12-17 13 3-10z"/>
+    <path fill="#314475" d="m0 275 98-30 146 40 110-26 82 18 97-40 65-10 91-50 37 17 68-29 85 27 97-43 83 16 141-55v250H0z"/>
+    <path fill="#1c325b" d="m0 229 76 41 61-4 72 29 92-10 31 16 79-19 107 9 115-41 45-9 119-44 105 27 298-95v231H0z"/>
+    <g fill="#101f40">
+      <path d="M0 278 151 313 273 306 394 329 575 291 830 268 1200 157v203H0Z"/>
+      <use xlink:href="#pine" transform="translate(18 300) scale(1.7)"/><use xlink:href="#pine" transform="translate(49 299) scale(.9)"/>
+      <use xlink:href="#pine" transform="translate(76 309) scale(1.3)"/><use xlink:href="#pine" transform="translate(105 312) scale(.7)"/>
+      <use xlink:href="#pine" transform="translate(275 316) scale(.65)"/><use xlink:href="#pine" transform="translate(315 322) scale(.5)"/>
+      <use xlink:href="#pine" transform="translate(505 314) scale(.85)"/><use xlink:href="#pine" transform="translate(543 306) scale(1.2)"/>
+      <use xlink:href="#pine" transform="translate(567 305) scale(.75)"/><use xlink:href="#pine" transform="translate(595 299) scale(1.55)"/>
+      <use xlink:href="#pine" transform="translate(628 288) scale(.95)"/>
+    </g>
+    <!-- The viaduct and carriage converge toward the right edge. -->
+    <path fill="#09152e" d="M380 360 1200 192v43L690 360Z M803 315l45-11-5 56h-35z M1062 255l33-6-4 111h-23z"/>
+    <path fill="#6092ae" d="M375 360 1200 191v4L403 360z M555 360l645-145v3L582 360z"/>
+    <path fill="#f6874f" d="m625 298 575-110v10L657 311z"/>
+    <path fill="#0a1832" d="m652 302 43-30 505-111v30L723 289z"/>
+    <path fill="#ffeec9" d="M1200 105 867 150c-51 7-75 18-110 48l-51 39c-41 13-88 33-101 47-11 13 10 22 47 20 47-3 116-17 168-27l380-75z"/>
+    <path fill="#ffc574" d="M1200 105 867 150c-51 7-75 18-110 48l-51 39 61-39c38-25 55-32 102-40l331-48z"/>
+    <path fill="#ff663d" d="M603 295c34 11 109-8 186-37l76-28 335-60v26l-375 73c-58 12-132 30-173 33-24 2-42-1-49-7Z"/>
+    <path fill="#c1443b" d="m709 297 117-32 374-72v10L811 281Z"/>
+    <path fill="#102447" d="m692 243 65-45q37-32 81-36l-31 32q-18 20-40 27z"/>
+    <path fill="url(#glass)" d="m710 234 51-35q26-23 65-32l-29 25q-23 17-44 24z"/>
+    <path fill="#102447" d="m775 214 47-42q9-8 20-9l41-6-13 47-82 15q-17 3-13-5Z"/>
+    <path fill="url(#glass)" d="m787 213 39-36q8-8 16-9l21-3-12 36z"/>
+    <path fill="#ff683d" d="M875 158 1200 113v8l-327 46Z"/>
+    <path fill="#1e385b" d="m889 172 311-45v34l-318 54z"/>
+    <g transform="matrix(1 -.155 -.11 1 895 180)">
+      <use xlink:href="#window"/><use xlink:href="#window" x="37"/><use xlink:href="#window" x="74"/>
+      <use xlink:href="#window" x="111"/><use xlink:href="#window" x="181"/><use xlink:href="#window" x="218"/>
+      <use xlink:href="#window" x="255"/><use xlink:href="#window" x="292"/>
+    </g>
+    <path fill="#101d38" d="m1056 124 10-1-6 107-12 3z"/>
+    <path fill="#ffd09b" d="m701 242 67-19-60 24-73 26z"/>
+    <path fill="#142444" d="M608 281q24-18 65-23l-15 14-50 14z"/>
+    <path fill="#fff9d8" d="m625 276 38-13-10 7z M610 281l-194 43 198-39Z"/>
+    <path fill="#ffc46a" d="m756 315 444-98v3z M525 358l165-40-54 17z M963 290l237-65v7z"/>
+    <!-- Wordmark -->
+    <g transform="translate(77 0) skewX(-10)" font-family="Arial, 'Liberation Sans', sans-serif" font-size="126" font-weight="900" letter-spacing="-7">
+      <text x="12" y="186" fill="#fff3d7"><tspan fill="#ff7845">K</tspan>Runner</text>
+    </g>
+    <g transform="translate(82 82) skewX(-30)" fill="#ff7845">
+      <path d="M0 0h14v10H0z M20 0h14v10H20z M40 0h14v10H40z"/>
+      <path fill="#ffc46a" d="M60 0h73l-73 10z"/>
+    </g>
+    <text x="62" y="235" font-family="Arial, 'Liberation Sans', sans-serif" font-weight="bold" font-size="31" fill="#fff3d7">Forgejo Actions on Kubernetes</text>
   </g>
 </svg>
