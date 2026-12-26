@@ -1,0 +1,40 @@
+# Install as .forgejo/workflows/migration-smoke.yml in the trusted repository.
+# Before drain, dispatch on the chosen label with expect_cache=false to warm
+# its assigned shard. After cutover smoke.sh requests a cache hit on that shard.
+name: KRunner migration smoke
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Runner label
+        default: ubuntu-latest
+        required: true
+      expect_cache:
+        description: Require an existing BuildKit cache hit
+        default: 'false'
+        required: true
+jobs:
+  smoke:
+    runs-on: ${{ inputs.label }}
+    steps:
+      - name: Create a workspace marker
+        run: printf '%s\n' krunner-migration-v1 > marker
+      - name: Verify the workspace and build cache
+        env:
+          EXPECT_CACHE: ${{ inputs.expect_cache }}
+        run: |
+          set -eu
+          test "$(cat marker)" = krunner-migration-v1
+          if [ -z "${BUILDKIT_HOST:-}" ]; then
+            test "$EXPECT_CACHE" = false
+            exit 0
+          fi
+          printf 'FROM scratch\nCOPY marker /marker\n' > Dockerfile
+          buildctl --addr "$BUILDKIT_HOST" --tlscacert /etc/buildkit/ca.pem \
+            --tlscert /etc/buildkit/cert.pem --tlskey /etc/buildkit/key.pem \
+            build --progress=plain --frontend=dockerfile.v0 --local context=. \
+            --local dockerfile=. --output type=local,dest=result 2>progress
+          cmp marker result/marker
+          if [ "$EXPECT_CACHE" = true ]; then
+            awk '/COPY marker \/marker/ {copy[$1]=1} $2 == "CACHED" && copy[$1] {hit=1} END {exit !hit}' progress
+          fi

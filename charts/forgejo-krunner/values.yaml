@@ -1,0 +1,61 @@
+forgejo:
+  url: ""
+  # admin, user, org:<org> or repo:<owner>/<repo>
+  scope: ""
+  # Reference an API access token, not a runner registration token.
+  existingSecret: {name: forgejo-token, key: token}
+  caConfigMap: ""
+
+images:
+  # Release archives supply matching plugin and job digests.
+  plugin: ""
+  job: ""
+  runner: 'data.forgejo.org/forgejo/runner:13.3.0@sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015'
+  buildkit: 'moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be'
+
+# Each {name: ...} must exist in the control and job namespaces.
+imagePullSecrets: []
+
+controller:
+  logLevel: info
+  pollInterval: 2s
+  resyncInterval: 10m
+  sweepInterval: 5m
+  resources: {}
+  nodeSelector: {kubernetes.io/os: linux, kubernetes.io/arch: amd64}
+  tolerations: []
+  suspended: false
+
+serviceAccount: {create: true, name: ""}
+rbac: {create: true, mode: restricted}
+
+runner:
+  enabled: true
+  name: ubuntu
+  label: ubuntu-latest
+  maxConcurrent: 1
+  paused: false
+  timeoutSeconds: 2700
+  job: {resources: {}, workspaceSize: 1Gi, tmpSize: 256Mi}
+  runner: {resources: {}}
+  plugin: {resources: {}}
+
+# Enabling this also binds the default runner to this builder.
+buildkit:
+  enabled: false
+  name: default
+  shards: 1
+  slotsPerShard: 1
+  storage: {size: 32Gi, storageClassName: "", retention: Retain}
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+
+# Additional pool names map to CR specs. Only explicit buildkitPool references bind.
+runnerPools: {}
+buildkitPools: {}
+
+# Restricted mode: override a job namespace or authorize an external RunnerPool.
+# Each entry maps a pool name to {namespace: ..., createNamespace: false}.
+grants: {}
+network: {extraJobEgress: []}

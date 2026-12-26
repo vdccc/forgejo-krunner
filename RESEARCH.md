@@ -1,10 +1,12 @@
 # Forgejo Actions on Kubernetes: execution plugin design
 
+**Historical design review, not installation instructions.** For a new installation follow the [quickstart](README.md#install). For the previous controller chart use the [one-time migration](README.md#migrate-the-legacy-controller). The [chart guide](charts/forgejo-krunner/README.md) covers current grants, upgrades, drain and recovery.
+
 **Use stock Forgejo Runner v13.3.0 for trusted jobs only.** Its plugin API can keep one environment alive across steps, move files, stream output, report a process exit and tear down the environment. No Runner fork, second Actions client, Docker daemon, privileged job container or runtime socket is required. The plugin cannot implement Docker actions or guarantee cleanup after a crash through RPCs alone.
 
-**Prototype:** [Kubernetes backend](internal/plugin), [job launcher](cmd/krunner-job) and [image workflow](.forgejo/workflows/images.yml). The implementation uses Runner's published Go bindings directly, not a fork of Runner or a vendored backend. One trusted Ubuntu profile includes the client for a separate, long-lived BuildKit service.
+**Current implementation:** the [controller](internal/controller) polls Forgejo and registers one ephemeral runner per eligible attempt. Runner and its [plugin sidecar](internal/plugin) share a private socket. The plugin invokes the [launcher](cmd/krunner-job) in a separate job Pod. The optional BuildKit pool assigns a shard to each bound job.
 
-This review covers the upstream revisions linked below. It distinguishes the protocol from proposed safeguards and acceptance tests. See the [README](README.md) for what the prototype supports and how to deploy it.
+This review covers the upstream revisions linked below. It distinguishes the protocol from proposed safeguards and acceptance tests. See [how it works](README.md#how-it-works) for the current execution model and limits.
 
 ## What shipped
 
@@ -71,7 +73,7 @@ The second column describes the **released** contract. The third is historical c
 
 ## Deployment boundary and limits
 
-Use a trusted controller namespace and a separate, otherwise empty job namespace. Co-locate Runner and the plugin in separate containers sharing a private Unix-socket directory. Mount Runner credentials only into Runner; disable automatic token mounts and explicitly project a short-lived API token and CA only into the plugin. Never mount that directory, tokens, kubeconfig or containerd/Docker sockets into builds. See the [example manifests](examples/kubernetes).
+Use a trusted controller namespace and a separate, otherwise empty job namespace. Co-locate Runner and the plugin in separate containers sharing a private Unix-socket directory. Mount Runner credentials only into Runner; disable automatic token mounts and explicitly project a short-lived API token and CA only into the plugin. Never mount that directory, tokens, kubeconfig or containerd/Docker sockets into builds. See [namespace grants and RBAC](charts/forgejo-krunner/README.md#namespace-grants-and-rbac).
 
 **Minimum build-namespace Role** for the selected design, bound to the controller's plugin service account. Core API group only; typed client, GET polling and POST-only SPDY exec. [Request verbs][verbs] and [ExecREST.Connect][connect] determine authorization.
 
@@ -90,7 +92,7 @@ No watch for polling, no `deletecollection`, logs, Secrets, nodes, namespaces, R
 
 ## Dockerfile builds: one long-lived BuildKit Pod
 
-The [optional example](examples/buildkit) runs a single rootless `buildkitd` behind an internal [Service with mutual TLS][bkservice]. The ephemeral Ubuntu job sends context and Dockerfile through `buildctl`; BuildKit pushes images to the registry. No shared mount or new plugin RPC is needed.
+The original design ran a single rootless `buildkitd` behind an internal [Service with mutual TLS][bkservice]. The ephemeral Ubuntu job sends context and Dockerfile through `buildctl`; BuildKit pushes images to the registry. No shared mount or new plugin RPC is needed. See [rootless BuildKit](charts/forgejo-krunner/README.md#rootless-buildkit) for managed builder pools.
 
 - **Cache only on the builder.** A persistent volume at `/home/user/.local/share/buildkit` preserves the cache across builder replacements. A disk-backed `emptyDir` also survives job deletion but is lost on builder Pod replacement. Set [worker GC][bkgc] below volume capacity, leave room for active builds and monitor free bytes and inodes. GC is not a hard limit.
 - **Limit access to one trust domain.** Only reviewed publishing workflows should receive the client credentials and package-scoped registry credentials. Withhold both from untrusted PRs. Restrict builder ingress to trusted jobs and constrain builder egress separately. Keep credentials outside the build context and out of image layers and cache.

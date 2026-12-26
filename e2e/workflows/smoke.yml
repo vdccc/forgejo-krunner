@@ -1,0 +1,47 @@
+name: Unbound job
+on: workflow_dispatch
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - id: seed
+        shell: bash
+        env:
+          TEMP_DIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test "$(id -u)" = 1000
+          test "$TEMP_DIR" = /shared/tmp
+          test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
+          test ! -e /etc/runner/token
+          test ! -e /etc/buildkit/key.pem
+          test -z "${BUILDKIT_HOST+x}${BUILDKIT_TLS_DIR+x}${KRUNNER_VERIFIED_BUILDKIT+x}"
+          printf '%s' "$GITHUB_RUN_ID" > marker
+          printf 'temporary' > "$TEMP_DIR/marker"
+          echo 'WORKSPACE_STATE=shared' >> "$GITHUB_ENV"
+          echo 'answer=42' >> "$GITHUB_OUTPUT"
+      - shell: bash
+        env:
+          ANSWER: ${{ steps.seed.outputs.answer }}
+          TEMP_DIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test "$(cat marker)" = "$GITHUB_RUN_ID"
+          test "$(cat "$TEMP_DIR/marker")" = temporary
+          test "$WORKSPACE_STATE:$ANSWER" = shared:42
+      - id: expected
+        continue-on-error: true
+        run: exit 17
+      - shell: bash
+        env:
+          OUTCOME: ${{ steps.expected.outcome }}
+          CONCLUSION: ${{ steps.expected.conclusion }}
+          PACKAGE_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$OUTCOME:$CONCLUSION" = failure:success
+          url="__FORGEJO_URL__/api/packages/krunnerci/generic/krunner-smoke/1/$GITHUB_RUN_ID"
+          code=$(curl -qsS --max-time 15 -o /dev/null -w '%{http_code}' --upload-file marker \
+            --config <(printf 'user = "krunnerci:%s"\n' "$PACKAGE_TOKEN") "$url")
+          test "$code" = 201
+          echo "krunner proof: $GITHUB_RUN_ID"

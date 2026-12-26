@@ -1,0 +1,64 @@
+{{- $runners := include "krunner.runnerPools" . | fromJson -}}
+{{- $builders := include "krunner.buildkitPools" . | fromJson -}}
+{{- $ns := .Release.Namespace -}}
+{{- $release := .Release.Name -}}
+{{- $selector := printf "krunner.forgejo.org/release=%s" (include "krunner.hash" .) -}}
+{{- $dynamic := eq .Values.rbac.mode "dynamic" -}}
+{{- $usesBuildkit := not (empty $builders) -}}
+Forgejo scope: {{ .Values.forgejo.scope | quote }}
+Run trusted workflows only. Use one runs-on label per job.
+{{- range $name, $pool := $runners }}
+  {{ $name }}: runs-on: {{ $pool.label | quote }}{{ if $pool.paused }} (paused){{ end }}
+  {{- with $pool.buildkitPool }}
+    {{- $usesBuildkit = true }}
+    BuildKit: {{ . }}{{ if not (hasKey $builders .) }} (external; required before dispatch){{ end }}
+  {{- end }}
+{{- else }}
+  No chart-managed RunnerPools. Supply a RunnerPool before submitting jobs.
+{{- end }}
+{{- range $name, $pool := $builders }}
+  BuildKit {{ $name }}{{ if $pool.paused }} (paused){{ end }}: {{ $pool.shards }} shard(s).
+  {{- if eq (default "Retain" $pool.cacheRetention) "Delete" }}
+    Cache claims are deleted after drain on shard removal or uninstall.
+  {{- else }}
+    Cache claims are retained on shard removal and uninstall.
+  {{- end }}
+{{- end }}
+{{- if $usesBuildkit }}
+Rootless BuildKit requires an unconfined worker without process sandboxing. Check cluster security policy before use.
+{{- end }}
+
+External pools must be in {{ $ns | quote }} with label {{ $selector | quote }}.
+{{- if $dynamic }}
+Dynamic provisioning is privileged: the controller can create namespaces and grant access in other namespaces. This is not a tenant boundary.
+{{- if not .Values.rbac.create }}
+Provision controller and maintenance RBAC, including the dynamic bootstrap and job ClusterRoles, before use.
+{{- end }}
+{{- else }}
+Restricted mode requires a dedicated job namespace and grant for each RunnerPool, including external pools.
+{{- if not .Values.rbac.create }}
+Provision the namespaces, grant markers and controller, maintenance and job RBAC before use.
+{{- else }}
+Enforce restricted Pod Security in any pre-existing job namespace.
+{{- end }}
+{{- end }}
+{{- if not .Values.serviceAccount.create }}
+Provide the controller and maintenance service accounts in {{ $ns | quote }}.
+{{- end }}
+{{- if .Values.imagePullSecrets }}
+Create the referenced image pull Secrets in the control and job namespaces. They are not copied.
+{{- end }}
+Job namespaces and external Secrets survive uninstall. Drain and remove external pools before uninstalling.
+
+{{- if .Values.controller.suspended }}
+Controller suspended. Finish migration and set controller.suspended=false before checking readiness or running helm test.
+{{- else }}
+Check Ready before dispatch. Zero idle runners is normal. Helm test checks API access and temporary registration, not workflow execution.
+  helm test {{ $release }} -n {{ $ns }} --logs
+{{- end }}
+  kubectl get runnerpools,buildkitpools -n {{ $ns }} -l {{ $selector | quote }}
+  kubectl describe runnerpools,buildkitpools -n {{ $ns }} -l {{ $selector | quote }}
+{{- if not .Values.controller.suspended }}
+  kubectl logs -n {{ $ns }} deployment/{{ $release }}-controller --tail=100
+{{- end }}
+  kubectl get runnerpools -n {{ $ns }} -l {{ $selector | quote }} -o custom-columns=POOL:.metadata.name,LABEL:.spec.label,JOB_NAMESPACE:.status.jobNamespace

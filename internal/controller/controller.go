@@ -1,3 +1,5 @@
+// Package controller coordinates one installation. Only the planning worker
+// mutates reservations; infrastructure observations are immutable after publish.
 package controller
 
 import (
@@ -7,416 +9,238 @@ import (
 	"log/slog"
 	"time"
 
-	v1 "k8s.io/api/core/v1"
+	"github.com/vdccc/forgejo-krunner/internal/buildkit"
+	"github.com/vdccc/forgejo-krunner/internal/certificates"
+	"github.com/vdccc/forgejo-krunner/internal/core"
+	"github.com/vdccc/forgejo-krunner/internal/kube"
+	"github.com/vdccc/forgejo-krunner/internal/poolapi"
+	"github.com/vdccc/forgejo-krunner/internal/pools"
+	"github.com/vdccc/forgejo-krunner/internal/scheduler"
 	networkingv1 "k8s.io/api/networking/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 )
 
 type Config struct {
-	Namespace        string
-	ForgejoURL       string
-	PluginImage      string
-	RunnerImage      string
-	BuildKitImage    string
-	ImagePullSecrets []string
-	ExtraEgress      []networkingv1.NetworkPolicyEgressRule
+	Namespace, Release, ProvisioningMode, ServiceAccount string
+	ForgejoURL, PluginImage, RunnerImage, BuildKitImage  string
+	ImagePullSecrets                                     []string
+	ExtraEgress                                          []networkingv1.NetworkPolicyEgressRule
+	ForgejoCAFile, ForgejoCAConfigMap                    string
+	PollInterval, ResyncInterval, SweepInterval          time.Duration
 }
 
 type Controller struct {
-	client  kubernetes.Interface
-	dyn     dynamic.Interface
-	forgejo *Forgejo
-	config  Config
+	client                          kubernetes.Interface
+	dyn                             dynamic.Interface
+	jobs                            core.JobSource
+	config                          Config
+	id                              kube.Identity
+	store                           *kube.Store
+	lifecycle                       core.Lifecycle
+	certs                           *certificates.Manager
+	launch                          map[string]kube.LaunchInputs
+	generation                      uint64
+	health                          healthState
+	managed                         managedPools
+	lastObserved                    []core.Execution
+	guard                           func(context.Context, core.Assignment) error
+	current                         *infrastructure
+	renewAt                         time.Time
+	quiesced, inventoryFailed, idle bool
+	lastPoll                        uint64
 }
 
-func New(client kubernetes.Interface, dyn dynamic.Interface, forgejo *Forgejo, config Config) *Controller {
-	return &Controller{client: client, dyn: dyn, forgejo: forgejo, config: config}
+func New(ctx context.Context, client kubernetes.Interface, dyn dynamic.Interface,
+	jobs core.JobSource, registry core.RunnerRegistry, config Config,
+) (*Controller, error) {
+	id, err := kube.LoadIdentity(ctx, client, config.Namespace, config.Release)
+	if err != nil {
+		return nil, err
+	}
+	if config.ProvisioningMode != "restricted" && config.ProvisioningMode != "dynamic" {
+		return nil, fmt.Errorf("provisioning mode: %w", core.ErrConflict)
+	}
+	c := &Controller{client: client, dyn: dyn, jobs: jobs, config: config, id: id}
+	c.health.Configure(config.PollInterval, config.SweepInterval)
+	c.certs = certificates.New(client, id, time.Now)
+	c.store = kube.NewStore(client, id, func(name string) (kube.LaunchInputs, bool) {
+		in, ok := c.launch[name]
+		return in, ok
+	})
+	c.store.BeforeLaunch = c.checkLaunch
+	c.lifecycle = core.Lifecycle{Executor: c.store, Registry: registry, Now: time.Now}
+	return c, nil
 }
 
-var (
-	runnerPoolGVR   = schema.GroupVersionResource{Group: Group, Version: Version, Resource: "runnerpools"}
-	buildkitPoolGVR = schema.GroupVersionResource{Group: Group, Version: Version, Resource: "buildkitpools"}
-)
-
-type runnerPoolState struct {
-	pool               *RunnerPool
-	invalidMessage     string
-	duplicateLabel     bool
-	namespaceConflict  bool
-	builderUnavailable bool
-	ready              bool
-	activeRunners      int32
-	waitingJobs        int32
-	runnerReason       string
-	runnerMessage      string
+type runnerState struct {
+	pool              *poolapi.RunnerPool
+	namespace, reason string
+	active            []core.Execution
 }
 
+type builderState struct {
+	pool     *poolapi.BuildKitPool
+	result   buildkit.Result
+	bindings map[string]string
+	used     map[int32]int32
+}
+
+type infrastructure struct {
+	runners                                map[string]*runnerState
+	builders                               map[string]*builderState
+	namespaces                             map[string]string
+	manager                                *pools.Manager
+	prepared, deleting, fresh, recoverJobs bool
+	trust                                  string
+}
+
+// ReconcileOnce uses live reads for deterministic reconciliation and recovery.
+// Calls must not overlap each other or Run.
 func (c *Controller) ReconcileOnce(ctx context.Context) error {
-	started := time.Now()
-	slog.Debug("reconcile started", "namespace", c.config.Namespace)
-	runnerPools, err := c.listRunnerPools(ctx)
-	if err != nil {
-		slog.Error("list RunnerPools failed", "error", err)
-		return fmt.Errorf("list RunnerPools: %w", err)
+	if err := c.id.Check(ctx, c.client); err != nil {
+		return err
 	}
-	buildkitPools, err := c.listBuildKitPools(ctx)
-	if err != nil {
-		slog.Error("list BuildKitPools failed", "error", err)
-		return fmt.Errorf("list BuildKitPools: %w", err)
-	}
-	slog.Debug("listed pools", "runnerPools", len(runnerPools), "buildkitPools", len(buildkitPools))
-
-	labelCounts := make(map[string]int)
-	for _, p := range runnerPools {
-		if runnerPoolValidationMessage(p) == "" {
-			labelCounts[p.Spec.Label]++
-		}
-	}
-	states := make(map[string]*runnerPoolState, len(runnerPools))
-	validPools := make([]*RunnerPool, 0, len(runnerPools))
-	for _, p := range runnerPools {
-		st := &runnerPoolState{pool: p}
-		if msg := runnerPoolValidationMessage(p); msg != "" {
-			st.invalidMessage = msg
-			slog.Debug("runnerpool invalid", "pool", p.Name, "message", msg)
-		} else if labelCounts[p.Spec.Label] > 1 {
-			st.duplicateLabel = true
-			slog.Debug("runnerpool duplicate label", "pool", p.Name, "label", p.Spec.Label)
-		} else {
-			validPools = append(validPools, p)
-		}
-		states[p.Name] = st
-	}
-
-	buildkitResults, err := c.reconcileBuildKitPools(ctx, buildkitPools, validPools)
-	var errs []error
-	if err != nil {
-		errs = append(errs, err)
-	}
-
-	namespaceConflicts, err := c.reconcileRunnerPools(ctx, validPools, buildkitResults)
-	if err != nil {
-		errs = append(errs, err)
-	}
-	for name, conflict := range namespaceConflicts {
-		if st, ok := states[name]; ok && conflict {
-			st.namespaceConflict = true
-			slog.Warn("runnerpool job namespace conflict", "pool", name, "namespace", jobNamespace(name))
-		}
-	}
-
-	jobs, jobsErr := c.forgejo.ListJobs(ctx)
-	jobsOK := jobsErr == nil
-	if jobsErr != nil {
-		slog.Error("list Forgejo jobs failed", "error", jobsErr)
-		errs = append(errs, fmt.Errorf("list Forgejo jobs: %w", jobsErr))
-	} else {
-		slog.Debug("listed Forgejo jobs", "count", len(jobs))
-	}
-
-	dispatchable := make(map[string]bool)
-	for _, p := range validPools {
-		st := states[p.Name]
-		if st.namespaceConflict {
-			continue
-		}
-		if p.Spec.BuildKitPool != "" {
-			br, ok := buildkitResults[p.Spec.BuildKitPool]
-			if !ok || !br.Valid || br.ReadyShards < 1 {
-				st.builderUnavailable = true
-				slog.Debug("runnerpool not dispatchable: buildkit unavailable",
-					"pool", p.Name, "buildkitPool", p.Spec.BuildKitPool,
-					"resultPresent", ok, "valid", br.Valid, "readyShards", br.ReadyShards)
-				continue
-			}
-		}
-		st.ready = true
-		dispatchable[p.Name] = true
-		slog.Debug("runnerpool dispatchable", "pool", p.Name)
-	}
-
-	buildkitPoolMap := make(map[string]*BuildKitPool, len(buildkitPools))
-	for _, p := range buildkitPools {
-		buildkitPoolMap[p.Name] = p
-	}
-	activeCounts, waitingCounts, runnerIssues, err := c.reconcileRunners(ctx, validPools, dispatchable, buildkitPoolMap, buildkitResults, jobs, jobsOK)
-	if err != nil {
-		errs = append(errs, err)
-	}
-
-	if err := c.cleanupRemovedPools(ctx, runnerPools); err != nil {
-		errs = append(errs, err)
-	}
-
-	for _, p := range runnerPools {
-		st := states[p.Name]
-		st.activeRunners = activeCounts[p.Name]
-		st.waitingJobs = waitingCounts[p.Name]
-		if issue, ok := runnerIssues[p.Name]; ok {
-			st.runnerReason = issue.reason
-			st.runnerMessage = issue.message
-		}
-		if err := c.updateRunnerPoolStatus(ctx, p, st); err != nil {
-			errs = append(errs, fmt.Errorf("update RunnerPool %s status: %w", p.Name, err))
-		}
-	}
-	for _, p := range buildkitPools {
-		if err := c.updateBuildKitPoolStatus(ctx, p, buildkitResults[p.Name]); err != nil {
-			errs = append(errs, fmt.Errorf("update BuildKitPool %s status: %w", p.Name, err))
-		}
-	}
-	joined := errors.Join(errs...)
-	slog.Debug("reconcile finished", "duration", time.Since(started), "errors", len(errs), "error", joined)
-	return joined
-}
-
-func (c *Controller) listRunnerPools(ctx context.Context) ([]*RunnerPool, error) {
-	list, err := c.dyn.Resource(runnerPoolGVR).Namespace(c.config.Namespace).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*RunnerPool, 0, len(list.Items))
-	for i := range list.Items {
-		p, err := RunnerPoolFromUnstructured(&list.Items[i])
-		if err != nil {
-			return nil, fmt.Errorf("convert RunnerPool %s: %w", list.Items[i].GetName(), err)
-		}
-		if p.Namespace == "" {
-			p.Namespace = c.config.Namespace
-		}
-		out = append(out, p)
-	}
-	return out, nil
-}
-
-func (c *Controller) listBuildKitPools(ctx context.Context) ([]*BuildKitPool, error) {
-	list, err := c.dyn.Resource(buildkitPoolGVR).Namespace(c.config.Namespace).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*BuildKitPool, 0, len(list.Items))
-	for i := range list.Items {
-		p, err := BuildKitPoolFromUnstructured(&list.Items[i])
-		if err != nil {
-			return nil, fmt.Errorf("convert BuildKitPool %s: %w", list.Items[i].GetName(), err)
-		}
-		if p.Namespace == "" {
-			p.Namespace = c.config.Namespace
-		}
-		out = append(out, p)
-	}
-	return out, nil
-}
-
-func (c *Controller) updateRunnerPoolStatus(ctx context.Context, p *RunnerPool, st *runnerPoolState) error {
-	pool := *p
-	pool.Status = p.Status
-	pool.Status.Conditions = append([]metav1.Condition(nil), p.Status.Conditions...)
-	pool.Status.ObservedGeneration = p.Generation
-	pool.Status.ActiveRunners = st.activeRunners
-	pool.Status.WaitingJobs = st.waitingJobs
-	if validDNSLabel(p.Name) {
-		pool.Status.JobNamespace = jobNamespace(p.Name)
-	} else {
-		pool.Status.JobNamespace = ""
-	}
-	cond := metav1.Condition{Type: ConditionReady, ObservedGeneration: p.Generation}
-	switch {
-	case st.invalidMessage != "":
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = ReasonInvalidSpec
-		cond.Message = st.invalidMessage
-	case st.duplicateLabel:
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = ReasonDuplicateLabel
-		cond.Message = fmt.Sprintf("runs-on label %s is used by another RunnerPool", p.Spec.Label)
-	case st.namespaceConflict:
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = ReasonNamespaceConflict
-		cond.Message = fmt.Sprintf("namespace %s is not managed by %s", jobNamespace(p.Name), OwnerValue)
-	case st.builderUnavailable:
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = ReasonBuilderUnavailable
-		cond.Message = fmt.Sprintf("buildkit pool %s is not ready", p.Spec.BuildKitPool)
-	default:
-		cond.Status = metav1.ConditionTrue
-		cond.Reason = ReasonReconciled
-		cond.Message = "RunnerPool reconciled"
-	}
-	if changed := meta.SetStatusCondition(&pool.Status.Conditions, cond); changed {
-		slog.Info("runnerpool condition changed", "pool", p.Name, "type", cond.Type, "status", cond.Status, "reason", cond.Reason, "message", cond.Message)
-	} else {
-		slog.Debug("runnerpool condition unchanged", "pool", p.Name, "type", cond.Type, "status", cond.Status, "reason", cond.Reason)
-	}
-	runnerCond := metav1.Condition{
-		Type:               ConditionRunnerReady,
-		ObservedGeneration: p.Generation,
-		Status:             metav1.ConditionTrue,
-		Reason:             ReasonReconciled,
-		Message:            "no runner Pod failures",
-	}
-	if st.runnerReason != "" {
-		runnerCond.Status = metav1.ConditionFalse
-		runnerCond.Reason = st.runnerReason
-		runnerCond.Message = st.runnerMessage
-	}
-	if changed := meta.SetStatusCondition(&pool.Status.Conditions, runnerCond); changed {
-		slog.Info("runnerpool condition changed", "pool", p.Name, "type", runnerCond.Type, "status", runnerCond.Status, "reason", runnerCond.Reason, "message", runnerCond.Message)
-	} else {
-		slog.Debug("runnerpool condition unchanged", "pool", p.Name, "type", runnerCond.Type, "status", runnerCond.Status, "reason", runnerCond.Reason)
-	}
-	slog.Debug("runnerpool status", "pool", p.Name, "activeRunners", st.activeRunners, "waitingJobs", st.waitingJobs, "observedGeneration", p.Generation)
-	return c.updateStatus(ctx, runnerPoolGVR, "RunnerPool", &pool)
-}
-
-func (c *Controller) updateBuildKitPoolStatus(ctx context.Context, p *BuildKitPool, br buildkitResult) error {
-	pool := *p
-	pool.Status = p.Status
-	pool.Status.Conditions = append([]metav1.Condition(nil), p.Status.Conditions...)
-	pool.Status.ObservedGeneration = p.Generation
-	pool.Status.Shards = p.Spec.Shards
-	pool.Status.ReadyShards = br.ReadyShards
-	cond := metav1.Condition{Type: ConditionReady, ObservedGeneration: p.Generation}
-	switch {
-	case !br.Valid:
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = ReasonInvalidSpec
-		cond.Message = br.Message
-	case br.Reason != "":
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = br.Reason
-		cond.Message = br.Message
-	case p.Spec.Shards > 0 && br.ReadyShards >= p.Spec.Shards:
-		cond.Status = metav1.ConditionTrue
-		cond.Reason = ReasonReconciled
-		cond.Message = "all shards ready"
-	default:
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = ReasonProvisioning
-		cond.Message = fmt.Sprintf("%d/%d shards ready", br.ReadyShards, p.Spec.Shards)
-	}
-	if changed := meta.SetStatusCondition(&pool.Status.Conditions, cond); changed {
-		slog.Info("buildkitpool condition changed", "pool", p.Name, "type", cond.Type, "status", cond.Status, "reason", cond.Reason, "message", cond.Message)
-	} else {
-		slog.Debug("buildkitpool condition unchanged", "pool", p.Name, "type", cond.Type, "status", cond.Status, "reason", cond.Reason)
-	}
-	slog.Debug("buildkitpool status", "pool", p.Name, "shards", p.Spec.Shards, "readyShards", br.ReadyShards, "observedGeneration", p.Generation)
-	return c.updateStatus(ctx, buildkitPoolGVR, "BuildKitPool", &pool)
-}
-
-func (c *Controller) updateStatus(ctx context.Context, gvr schema.GroupVersionResource, kind string, obj any) error {
-	u, err := toStatusUnstructured(kind, c.config.Namespace, obj)
+	state, err := c.readPools(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = c.dyn.Resource(gvr).Namespace(c.config.Namespace).UpdateStatus(ctx, u, metav1.UpdateOptions{})
-	if apierrors.IsConflict(err) || apierrors.IsNotFound(err) {
-		slog.Debug("status update skipped", "kind", kind, "namespace", c.config.Namespace, "reason", apierrors.ReasonForError(err))
+	observed, err := c.store.List(ctx)
+	if err != nil {
+		return err
+	}
+	setupErr := c.prepare(ctx, state, observed)
+	if !state.prepared {
+		return setupErr
+	}
+	jobs, queueErr := c.jobs.ListJobs(ctx)
+	c.generation++
+	queue := core.Snapshot{Jobs: jobs, QueueGeneration: c.generation, QueueKnown: queueErr == nil}
+	return errors.Join(setupErr, queueErr, c.apply(ctx, state, observed, queue, queueErr, true))
+}
+
+func (c *Controller) apply(ctx context.Context, state *infrastructure, observed []core.Execution,
+	snapshot core.Snapshot, queueErr error, sweep bool,
+) error {
+	if c.lastPoll != snapshot.QueueGeneration {
+		c.health.Queue(queueErr)
+		c.lastPoll = snapshot.QueueGeneration
+	}
+	sweep = sweep || state.deleting || c.quiesced
+	quiet := !sweep && len(observed) == 0 && len(snapshot.Jobs) == 0 && queueErr == nil && snapshot.QueueKnown
+	if quiet && c.idle && !state.fresh {
 		return nil
 	}
-	if err != nil {
-		slog.Error("status update failed", "kind", kind, "namespace", c.config.Namespace, "error", err)
+	c.idle, state.fresh, c.current = false, false, state
+	var sweepErr error
+	if sweep {
+		sweepErr = c.sweep(ctx, observed)
+	}
+	snapshot.Executions = observed
+	c.fillSnapshot(state, &snapshot)
+	plan := scheduler.Schedule(snapshot, scheduler.Affinity{})
+	logQueue(snapshot, plan)
+	before := c.store.Mutations()
+	applyErr := c.lifecycle.Apply(ctx, snapshot, plan)
+	if c.store.Mutations() != before {
+		live, err := c.store.List(ctx)
+		if err != nil {
+			c.health.SetSynced(false)
+			return errors.Join(applyErr, err)
+		}
+		observed = live
+	}
+	c.lastObserved = observed
+	if errors.Is(applyErr, core.ErrAmbiguous) && !sweep {
+		sweepErr = c.sweep(ctx, observed)
+	}
+	var jobsErr error
+	if sweep || state.recoverJobs {
+		jobsErr = c.store.RecoverJobs(ctx, state.namespaces)
+		state.recoverJobs = jobsErr != nil
+	}
+	statusErr := c.publish(ctx, state, observed, plan.Waiting, queueErr)
+	c.health.Pools(state, c.managed, c.lifecycle.RegistrationFailures())
+	if statusErr != nil {
+		c.health.SetSynced(false)
+	}
+	err := errors.Join(withoutPending(applyErr), withoutPending(sweepErr), withoutPending(jobsErr), statusErr)
+	if err != nil || sweepErr != nil || jobsErr != nil {
+		return err
+	}
+	c.idle = quiet
+	return c.finishDrain(ctx, state, observed)
+}
+
+func withoutPending(err error) error {
+	if err == core.ErrPending {
+		return nil
 	}
 	return err
 }
 
-func toStatusUnstructured(kind, namespace string, obj any) (*unstructured.Unstructured, error) {
-	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
-	if err != nil {
-		return nil, err
+func (c *Controller) sweep(ctx context.Context, observed []core.Execution) error {
+	err := c.lifecycle.Sweep(ctx, observed)
+	c.inventoryFailed = withoutPending(err) != nil
+	c.health.Inventory(withoutPending(err))
+	return err
+}
+
+func (c *Controller) finishDrain(ctx context.Context, s *infrastructure, live []core.Execution) error {
+	if s.deleting {
+		return withoutPending(c.retire(ctx, s, live))
 	}
-	u := &unstructured.Unstructured{Object: m}
-	u.SetAPIVersion(Group + "/" + Version)
-	u.SetKind(kind)
-	if u.GetNamespace() == "" {
-		u.SetNamespace(namespace)
+	if c.quiesced && len(s.runners) == 0 && len(s.builders) == 0 && len(live) == 0 {
+		return withoutPending(c.acknowledge(ctx, s, live))
 	}
-	return u, nil
+	return nil
 }
 
-func runnerPoolValidationMessage(p *RunnerPool) string {
-	if !validDNSLabel(p.Name) {
-		return "metadata.name must be a lowercase DNS label of at most 40 characters"
+func logQueue(snapshot core.Snapshot, plan core.Plan) {
+	if !snapshot.QueueKnown {
+		return
 	}
-	switch {
-	case !validRunnerLabel(p.Spec.Label):
-		return "label must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
-	case !validImageDigest(p.Spec.Image):
-		return "image must be pinned by @sha256 digest"
-	case p.Spec.MaxConcurrent < 1 || p.Spec.MaxConcurrent > 64:
-		return "maxConcurrent must be between 1 and 64"
-	}
-	return ""
-}
-
-func jobNamespace(poolName string) string {
-	return JobNamespacePrefix + poolName
-}
-
-func runnerServiceAccount(poolName string) string {
-	return RunnerServiceAccountPrefix + poolName
-}
-
-func buildkitShardName(buildkitPool string, index int32) string {
-	return fmt.Sprintf("buildkit-%s-%d", buildkitPool, index)
-}
-
-func buildkitShardID(buildkitPool string, index int32) string {
-	return fmt.Sprintf("%s-%d", buildkitPool, index)
-}
-
-func shardLabels(buildkitPool string, index int32) map[string]string {
-	return map[string]string{
-		OwnerLabel:        OwnerValue,
-		RoleLabel:         RoleBuildKit,
-		BuildKitPoolLabel: buildkitPool,
-		ShardLabel:        fmt.Sprintf("%d", index),
-	}
-}
-
-func podReady(p *v1.Pod) bool {
-	if p.Status.Phase != v1.PodRunning {
-		return false
-	}
-	for _, cond := range p.Status.Conditions {
-		if cond.Type == v1.PodReady && cond.Status == v1.ConditionTrue {
-			return true
+	var waiting int
+	for _, j := range snapshot.Jobs {
+		if j.State == "waiting" {
+			waiting++
 		}
 	}
-	return false
+	for _, n := range plan.Waiting {
+		waiting -= int(n)
+	}
+	if waiting > 0 {
+		slog.Debug("unmatched or duplicate queue entries", "count", waiting)
+	}
+	slog.Debug("queue planned", "jobs", len(snapshot.Jobs), "starts", len(plan.Start))
 }
 
-func builderEgressPolicy(controllerNamespace, poolNamespace, buildkitPool string, index int32) *networkingv1.NetworkPolicy {
-	port := intstr.FromInt32(1234)
-	proto := v1.ProtocolTCP
-	return &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      fmt.Sprintf("builder-%s-%d", buildkitPool, index),
-			Namespace: poolNamespace,
-			Labels:    shardLabels(buildkitPool, index),
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{
-				BuilderLabel: buildkitShardID(buildkitPool, index),
-			}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
-			Egress: []networkingv1.NetworkPolicyEgressRule{{
-				To: []networkingv1.NetworkPolicyPeer{{
-					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
-						"kubernetes.io/metadata.name": controllerNamespace,
-					}},
-					PodSelector: &metav1.LabelSelector{MatchLabels: shardLabels(buildkitPool, index)},
-				}},
-				Ports: []networkingv1.NetworkPolicyPort{{Port: &port, Protocol: &proto}},
-			}},
-		},
+func (c *Controller) fillSnapshot(s *infrastructure, snapshot *core.Snapshot) {
+	snapshot.Builders = make(map[string]core.Capacity, len(s.builders))
+	for name, b := range s.builders {
+		spec := b.pool.Spec
+		snapshot.Builders[name] = core.Capacity{Pool: name, Shards: spec.Shards,
+			Slots: spec.SlotsPerShard, Ready: b.result.Ready}
+	}
+	c.launch = make(map[string]kube.LaunchInputs, len(s.runners))
+	snapshot.Pools = make([]core.Pool, 0, len(s.runners))
+	for name, r := range s.runners {
+		p := r.pool
+		draining := c.quiesced || p.Spec.Paused || p.DeletionTimestamp != nil
+		if b := s.builders[p.Spec.BuildKitPool]; b != nil {
+			draining = draining || b.pool.Spec.Paused || b.pool.DeletionTimestamp != nil
+		}
+		pool := core.Pool{Name: name, UID: string(p.UID), Label: p.Spec.Label,
+			Builder: p.Spec.BuildKitPool, Limit: p.Spec.MaxConcurrent, Generation: p.Generation,
+			Eligible: r.reason == "" && !draining && !c.inventoryFailed, Draining: draining}
+		snapshot.Pools = append(snapshot.Pools, pool)
+		if !pool.Eligible {
+			continue
+		}
+		c.launch[name] = kube.LaunchInputs{PoolUID: pool.UID, Generation: pool.Generation,
+			TrustBundle: s.trust,
+			Label:       pool.Label, Image: p.Spec.Image, Builder: pool.Builder, Namespace: r.namespace,
+			RunnerImage: c.config.RunnerImage, PluginImage: c.config.PluginImage,
+			ForgejoURL: c.config.ForgejoURL, ImagePullSecrets: c.config.ImagePullSecrets, Spec: p.Spec}
 	}
 }

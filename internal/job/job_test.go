@@ -145,7 +145,7 @@ func TestUnpackRejectsOversizeBeforeWriting(t *testing.T) {
 	root := t.TempDir()
 	var input bytes.Buffer
 	input.WriteString(`{"Op":"unpack","Path":"/shared"}` + "\n")
-	h := tar.Header{Name: "large", Typeflag: tar.TypeReg, Size: maxArchiveBytes + 1}
+	h := tar.Header{Name: "large", Typeflag: tar.TypeReg, Size: MaxArchiveBytes + 1}
 	if err := tar.NewWriter(&input).WriteHeader(&h); err != nil {
 		t.Fatal(err)
 	}

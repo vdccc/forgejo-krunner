@@ -1,0 +1,260 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: runnerpools.krunner.forgejo.org
+spec:
+  group: krunner.forgejo.org
+  names:
+    kind: RunnerPool
+    listKind: RunnerPoolList
+    plural: runnerpools
+    singular: runnerpool
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Label
+          type: string
+          jsonPath: .spec.label
+        - name: Ready
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+        - name: Active
+          type: integer
+          jsonPath: .status.activeRunners
+        - name: Waiting
+          type: integer
+          jsonPath: .status.waitingJobs
+        - name: Max
+          type: integer
+          jsonPath: .spec.maxConcurrent
+        - name: Builder
+          type: string
+          jsonPath: .spec.buildkitPool
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            metadata:
+              type: object
+              properties:
+                name: &poolName
+                  type: string
+                  pattern: '^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$'
+            spec:
+              type: object
+              required: [label, image, maxConcurrent]
+              x-kubernetes-validations:
+                - rule: >-
+                    ('kubernetes.io/arch' in self.job.nodeSelector ? self.job.nodeSelector['kubernetes.io/arch'] : 'amd64')
+                    == ('kubernetes.io/arch' in self.runner.nodeSelector ? self.runner.nodeSelector['kubernetes.io/arch'] : 'amd64')
+                  message: job and runner architectures must match
+              properties:
+                label:
+                  type: string
+                  pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$'
+                image:
+                  type: string
+                  pattern: '^(?:[A-Za-z0-9.-]+(?::[0-9]+)?/)?(?:[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*/)*[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}$'
+                maxConcurrent:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                  maximum: 64
+                buildkitPool: *poolName
+                paused:
+                  type: boolean
+                  default: false
+                timeoutSeconds:
+                  type: integer
+                  format: int64
+                  minimum: 60
+                  maximum: 86400
+                  default: 2700
+                job:
+                  type: object
+                  default: {}
+                  x-kubernetes-validations:
+                    - rule: >-
+                        !has(self.resources) || !has(self.resources.limits) || !has(self.resources.limits.ephemeral__dash__storage)
+                        || !has(self.workspaceSize) || !has(self.tmpSize)
+                        || quantity(self.workspaceSize).add(quantity(self.tmpSize)).compareTo(quantity(self.resources.limits.ephemeral__dash__storage)) <= 0
+                      message: workspaceSize plus tmpSize exceeds ephemeral-storage limit
+                  properties:
+                    workspaceSize:
+                      <<: &quantity
+                        type: string
+                        maxLength: 64
+                        x-kubernetes-validations:
+                          - rule: "isQuantity(self) && quantity(self).isGreaterThan(quantity('0'))"
+                            message: must be a positive quantity
+                      default: 1Gi
+                    tmpSize:
+                      <<: *quantity
+                      default: 256Mi
+                    resources:
+                      type: object
+                      default: {}
+                      x-kubernetes-validations: &resourceBounds
+                        - rule: >-
+                            !has(self.requests) || !has(self.limits)
+                            || ((!has(self.requests.cpu) || !has(self.limits.cpu) || quantity(self.requests.cpu).compareTo(quantity(self.limits.cpu)) <= 0)
+                            && (!has(self.requests.memory) || !has(self.limits.memory) || quantity(self.requests.memory).compareTo(quantity(self.limits.memory)) <= 0)
+                            && (!has(self.requests.ephemeral__dash__storage) || !has(self.limits.ephemeral__dash__storage)
+                            || quantity(self.requests.ephemeral__dash__storage).compareTo(quantity(self.limits.ephemeral__dash__storage)) <= 0))
+                          message: resource requests must not exceed limits
+                      properties:
+                        requests:
+                          type: object
+                          default: {}
+                          properties:
+                            cpu: {<<: *quantity, default: 250m}
+                            memory: {<<: *quantity, default: 256Mi}
+                            ephemeral-storage: {<<: *quantity, default: 1Gi}
+                        limits:
+                          type: object
+                          default: {}
+                          properties:
+                            cpu: {<<: *quantity, default: "1"}
+                            memory: {<<: *quantity, default: 1Gi}
+                            ephemeral-storage: {<<: *quantity, default: 2Gi}
+                    nodeSelector: &nodeSelector
+                      type: object
+                      default: {kubernetes.io/os: linux, kubernetes.io/arch: amd64}
+                      additionalProperties: &labelValue
+                        type: string
+                        pattern: '^([A-Za-z0-9]([-._A-Za-z0-9]{0,61}[A-Za-z0-9])?)?$'
+                      x-kubernetes-validations:
+                        - rule: self.all(k, !format.qualifiedName().validate(k).hasValue())
+                          message: nodeSelector keys must be Kubernetes label keys
+                        - rule: "!('kubernetes.io/os' in self) || self['kubernetes.io/os'] == 'linux'"
+                          message: only Linux nodes are supported
+                        - rule: "!('kubernetes.io/arch' in self) || self['kubernetes.io/arch'] != ''"
+                          message: architecture must not be empty
+                    tolerations: &tolerations
+                      type: array
+                      maxItems: 64
+                      items:
+                        type: object
+                        x-kubernetes-validations:
+                          - rule: "self.operator == 'Exists' ? !has(self.value) || self.value == '' : has(self.key) && self.key != ''"
+                            message: Exists requires an empty value and Equal requires a key
+                          - rule: "!has(self.tolerationSeconds) || (has(self.effect) && self.effect == 'NoExecute')"
+                            message: only NoExecute accepts tolerationSeconds
+                        properties:
+                          key:
+                            type: string
+                            maxLength: 317
+                            x-kubernetes-validations:
+                              - rule: "self == '' || !format.qualifiedName().validate(self).hasValue()"
+                                message: toleration key must be a Kubernetes label key
+                          operator:
+                            type: string
+                            enum: [Equal, Exists]
+                            default: Equal
+                          value: *labelValue
+                          effect:
+                            type: string
+                            enum: ["", NoSchedule, PreferNoSchedule, NoExecute]
+                          tolerationSeconds:
+                            type: integer
+                            format: int64
+                            minimum: 0
+                runner:
+                  type: object
+                  default: {}
+                  properties:
+                    nodeSelector: *nodeSelector
+                    tolerations: *tolerations
+                    resources:
+                      type: object
+                      default: {}
+                      x-kubernetes-validations: *resourceBounds
+                      properties:
+                        requests:
+                          type: object
+                          default: {}
+                          properties:
+                            cpu: {<<: *quantity, default: 100m}
+                            memory: {<<: *quantity, default: 128Mi}
+                            ephemeral-storage: *quantity
+                        limits:
+                          type: object
+                          default: {}
+                          properties:
+                            cpu: {<<: *quantity, default: "1"}
+                            memory: {<<: *quantity, default: 512Mi}
+                            ephemeral-storage: *quantity
+                plugin:
+                  type: object
+                  default: {}
+                  properties:
+                    resources:
+                      type: object
+                      default: {}
+                      x-kubernetes-validations: *resourceBounds
+                      properties:
+                        requests:
+                          type: object
+                          default: {}
+                          properties:
+                            cpu: {<<: *quantity, default: 50m}
+                            memory: {<<: *quantity, default: 64Mi}
+                            ephemeral-storage: *quantity
+                        limits:
+                          type: object
+                          default: {}
+                          properties:
+                            cpu: {<<: *quantity, default: 500m}
+                            memory: {<<: *quantity, default: 256Mi}
+                            ephemeral-storage: *quantity
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                  format: int64
+                jobNamespace:
+                  type: string
+                jobNamespaceUID:
+                  type: string
+                queueKnown:
+                  type: boolean
+                availableSlots:
+                  type: integer
+                  format: int32
+                activeRunners:
+                  type: integer
+                  format: int32
+                waitingJobs:
+                  type: integer
+                  format: int32
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required: [lastTransitionTime, message, reason, status, type]
+                    properties:
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+                      message:
+                        type: string
+                      observedGeneration:
+                        type: integer
+                        format: int64
+                      reason:
+                        type: string
+                      status:
+                        type: string
+                      type:
+                        type: string

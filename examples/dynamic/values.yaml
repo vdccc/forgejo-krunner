@@ -1,0 +1,8 @@
+forgejo:
+  url: https://forgejo.example.org
+  scope: repo:owner/project
+
+# New installation only. This grants cluster-wide namespace creation and
+# authority to bind the installation's two job ClusterRoles across namespaces.
+rbac:
+  mode: dynamic

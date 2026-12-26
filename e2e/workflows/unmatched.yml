@@ -1,0 +1,14 @@
+name: Unsupported job labels
+on: workflow_dispatch
+concurrency:
+  group: label-probes
+  cancel-in-progress: true
+jobs:
+  disjoint:
+    runs-on: no-such-pool
+    steps:
+      - run: exit 1
+  multiple:
+    runs-on: [ubuntu-latest, release-only]
+    steps:
+      - run: exit 1

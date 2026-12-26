@@ -1,0 +1,379 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "forgejo", "images", "imagePullSecrets", "controller", "serviceAccount", "rbac",
+    "runner", "buildkit", "runnerPools", "buildkitPools", "grants", "network"
+  ],
+  "properties": {
+    "forgejo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "scope", "existingSecret", "caConfigMap"],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https?://([a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?)*\\.?|\\[[A-Fa-f0-9:]*:[A-Fa-f0-9:]+\\])(:[0-9]{1,5})?(/[^\\s?#\\\\]*)?$"
+        },
+        "scope": {
+          "type": "string",
+          "pattern": "^(admin|user|org:[A-Za-z0-9._-]+|repo:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)$",
+          "not": {"pattern": "[:/]\\.{1,2}(/|$)"}
+        },
+        "existingSecret": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "key"],
+          "properties": {
+            "name": {"$ref": "#/definitions/dnsName"},
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,253}$",
+              "not": {"pattern": "^\\.(\\.|$)"}
+            }
+          }
+        },
+        "caConfigMap": {"$ref": "#/definitions/optionalName"}
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plugin", "job", "runner", "buildkit"],
+      "properties": {
+        "plugin": {"$ref": "#/definitions/image"},
+        "job": {"$ref": "#/definitions/image"},
+        "runner": {"$ref": "#/definitions/image"},
+        "buildkit": {"$ref": "#/definitions/image"}
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {"name": {"$ref": "#/definitions/dnsName"}}
+      }
+    },
+    "controller": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["logLevel", "pollInterval", "resyncInterval", "sweepInterval", "resources", "nodeSelector", "tolerations", "suspended"],
+      "properties": {
+        "logLevel": {"enum": ["debug", "info", "warn", "error"]},
+        "pollInterval": {"$ref": "#/definitions/duration"},
+        "resyncInterval": {"$ref": "#/definitions/duration"},
+        "sweepInterval": {"$ref": "#/definitions/duration"},
+        "resources": {"$ref": "#/definitions/resources"},
+        "nodeSelector": {"$ref": "#/definitions/nodeSelector"},
+        "tolerations": {"$ref": "#/definitions/tolerations"},
+        "suspended": {"type": "boolean"}
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["create", "name"],
+      "properties": {
+        "create": {"type": "boolean"},
+        "name": {"$ref": "#/definitions/optionalName"}
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["create", "mode"],
+      "properties": {
+        "create": {"type": "boolean"},
+        "mode": {"enum": ["restricted", "dynamic"]}
+      }
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "name", "label", "maxConcurrent", "paused", "timeoutSeconds", "job", "runner", "plugin"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "name": {"$ref": "#/definitions/poolName"},
+        "label": {"$ref": "#/definitions/runnerLabel"},
+        "maxConcurrent": {"$ref": "#/definitions/concurrency"},
+        "paused": {"type": "boolean"},
+        "timeoutSeconds": {"$ref": "#/definitions/timeout"},
+        "job": {"$ref": "#/definitions/job"},
+        "runner": {"$ref": "#/definitions/runner"},
+        "plugin": {"$ref": "#/definitions/plugin"}
+      }
+    },
+    "buildkit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "name", "shards", "slotsPerShard", "storage", "resources", "nodeSelector", "tolerations"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "name": {"$ref": "#/definitions/poolName"},
+        "shards": {"$ref": "#/definitions/builderCount"},
+        "slotsPerShard": {"$ref": "#/definitions/builderCount"},
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["size", "storageClassName", "retention"],
+          "properties": {
+            "size": {"$ref": "#/definitions/quantity"},
+            "storageClassName": {"$ref": "#/definitions/optionalName"},
+            "retention": {"$ref": "#/definitions/retention"}
+          }
+        },
+        "resources": {"$ref": "#/definitions/resources"},
+        "nodeSelector": {"$ref": "#/definitions/nodeSelector"},
+        "tolerations": {"$ref": "#/definitions/tolerations"}
+      }
+    },
+    "runnerPools": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/definitions/poolName"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "maxConcurrent"],
+        "properties": {
+          "label": {"$ref": "#/definitions/runnerLabel"},
+          "image": {"$ref": "#/definitions/image"},
+          "maxConcurrent": {"$ref": "#/definitions/concurrency"},
+          "buildkitPool": {"$ref": "#/definitions/poolName"},
+          "paused": {"type": "boolean"},
+          "timeoutSeconds": {"$ref": "#/definitions/timeout"},
+          "job": {"$ref": "#/definitions/job"},
+          "runner": {"$ref": "#/definitions/runner"},
+          "plugin": {"$ref": "#/definitions/plugin"}
+        }
+      }
+    },
+    "buildkitPools": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/definitions/poolName"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["shards", "slotsPerShard", "storageSize"],
+        "properties": {
+          "shards": {"$ref": "#/definitions/builderCount"},
+          "slotsPerShard": {"$ref": "#/definitions/builderCount"},
+          "storageSize": {"$ref": "#/definitions/quantity"},
+          "storageClassName": {"$ref": "#/definitions/optionalName"},
+          "cacheRetention": {"$ref": "#/definitions/retention"},
+          "paused": {"type": "boolean"},
+          "resources": {"$ref": "#/definitions/resources"},
+          "nodeSelector": {"$ref": "#/definitions/nodeSelector"},
+          "tolerations": {"$ref": "#/definitions/tolerations"}
+        }
+      }
+    },
+    "grants": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/definitions/poolName"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["namespace"],
+        "properties": {
+          "namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"},
+          "createNamespace": {"type": "boolean"}
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["extraJobEgress"],
+      "properties": {
+        "extraJobEgress": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "to": {"type": "array", "items": {"$ref": "#/definitions/peer"}},
+              "ports": {"type": "array", "items": {"$ref": "#/definitions/port"}}
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "dnsName": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+    },
+    "optionalName": {"anyOf": [{"const": ""}, {"$ref": "#/definitions/dnsName"}]},
+    "image": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z0-9.-]+(?::[0-9]+)?/)?(?:[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*/)*[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}$"
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"
+    },
+    "poolName": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$"},
+    "runnerLabel": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"},
+    "concurrency": {"type": "integer", "minimum": 1, "maximum": 64},
+    "timeout": {"type": "integer", "minimum": 60, "maximum": 86400},
+    "builderCount": {"type": "integer", "minimum": 1, "maximum": 16},
+    "retention": {"enum": ["Retain", "Delete"]},
+    "quantity": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^\\+?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?$",
+      "not": {"pattern": "^\\+?0*\\.?0*([a-zA-Z].*)?$"}
+    },
+    "resourceList": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {"$ref": "#/definitions/quantity"},
+        "memory": {"$ref": "#/definitions/quantity"},
+        "ephemeral-storage": {"$ref": "#/definitions/quantity"}
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {"$ref": "#/definitions/resourceList"},
+        "limits": {"$ref": "#/definitions/resourceList"}
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceSize": {"$ref": "#/definitions/quantity"},
+        "tmpSize": {"$ref": "#/definitions/quantity"},
+        "resources": {"$ref": "#/definitions/resources"},
+        "nodeSelector": {"$ref": "#/definitions/nodeSelector"},
+        "tolerations": {"$ref": "#/definitions/tolerations"}
+      }
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resources": {"$ref": "#/definitions/resources"},
+        "nodeSelector": {"$ref": "#/definitions/nodeSelector"},
+        "tolerations": {"$ref": "#/definitions/tolerations"}
+      }
+    },
+    "plugin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"resources": {"$ref": "#/definitions/resources"}}
+    },
+    "labelKey": {
+      "type": "string",
+      "maxLength": 317,
+      "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-._A-Za-z0-9]{0,61}[A-Za-z0-9])?$"
+    },
+    "labelValue": {"type": "string", "pattern": "^([A-Za-z0-9]([-._A-Za-z0-9]{0,61}[A-Za-z0-9])?)?$"},
+    "labels": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/definitions/labelKey"},
+      "additionalProperties": {"$ref": "#/definitions/labelValue"}
+    },
+    "nodeSelector": {
+      "allOf": [
+        {"$ref": "#/definitions/labels"},
+        {"properties": {"kubernetes.io/os": {"const": "linux"}, "kubernetes.io/arch": {"minLength": 1}}}
+      ]
+    },
+    "tolerations": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {"anyOf": [{"const": ""}, {"$ref": "#/definitions/labelKey"}]},
+          "value": {"$ref": "#/definitions/labelValue"},
+          "operator": {"enum": ["Equal", "Exists"]},
+          "effect": {"enum": ["", "NoSchedule", "PreferNoSchedule", "NoExecute"]},
+          "tolerationSeconds": {"type": "integer", "minimum": 0}
+        },
+        "if": {"required": ["operator"], "properties": {"operator": {"const": "Exists"}}},
+        "then": {"properties": {"value": {"const": ""}}},
+        "else": {"required": ["key"], "properties": {"key": {"minLength": 1}}},
+        "dependencies": {
+          "tolerationSeconds": {"required": ["effect"], "properties": {"effect": {"const": "NoExecute"}}}
+        }
+      }
+    },
+    "selector": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "matchLabels": {"$ref": "#/definitions/labels"},
+        "matchExpressions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "operator"],
+            "properties": {
+              "key": {"$ref": "#/definitions/labelKey"},
+              "operator": {"enum": ["In", "NotIn", "Exists", "DoesNotExist"]},
+              "values": {"type": "array", "items": {"$ref": "#/definitions/labelValue"}}
+            },
+            "if": {"properties": {"operator": {"enum": ["In", "NotIn"]}}},
+            "then": {"required": ["values"], "properties": {"values": {"minItems": 1}}},
+            "else": {"properties": {"values": {"maxItems": 0}}}
+          }
+        }
+      }
+    },
+    "cidr": {
+      "type": "string",
+      "pattern": "^((([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])/([0-9]|[12][0-9]|3[0-2])|[0-9A-Fa-f:]*:[0-9A-Fa-f:]+/([0-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))$"
+    },
+    "peer": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "namespaceSelector": {"$ref": "#/definitions/selector"},
+        "podSelector": {"$ref": "#/definitions/selector"},
+        "ipBlock": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cidr"],
+          "properties": {
+            "cidr": {"$ref": "#/definitions/cidr"},
+            "except": {"type": "array", "items": {"$ref": "#/definitions/cidr"}}
+          }
+        }
+      },
+      "dependencies": {"ipBlock": {"maxProperties": 1}}
+    },
+    "port": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "protocol": {"enum": ["TCP", "UDP", "SCTP"]},
+        "port": {
+          "anyOf": [
+            {"$ref": "#/definitions/portNumber"},
+            {
+              "type": "string", "maxLength": 15, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "not": {"pattern": "^[0-9-]+$"}
+            }
+          ]
+        },
+        "endPort": {"$ref": "#/definitions/portNumber"}
+      },
+      "dependencies": {"endPort": {"required": ["port"], "properties": {"port": {"type": "integer"}}}}
+    },
+    "portNumber": {"type": "integer", "minimum": 1, "maximum": 65535}
+  }
+}

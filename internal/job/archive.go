@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	maxArchiveBytes = 256 << 20
+	MaxArchiveBytes = 256 << 20
 	maxEntries      = 10_000
 )
 
@@ -31,9 +31,9 @@ func unpack(root *os.Root, name string, in io.Reader) error {
 	defer closeReader(dest)
 
 	// Bound metadata on the wire and logical file sizes (including sparse holes).
-	wire := &io.LimitedReader{R: in, N: maxArchiveBytes + 1}
+	wire := &io.LimitedReader{R: in, N: MaxArchiveBytes + 1}
 	tr := tar.NewReader(wire)
-	remaining := int64(maxArchiveBytes)
+	remaining := int64(MaxArchiveBytes)
 	for count := 0; ; count++ {
 		h, err := tr.Next()
 		if wire.N == 0 {
@@ -104,8 +104,29 @@ func extract(dest *os.Root, h *tar.Header, body io.Reader) error {
 	return errors.Join(err, f.Close())
 }
 
+func optionalSource(name string) bool {
+	if filepath.Clean(name) != name {
+		return false
+	}
+	switch filepath.Base(name) {
+	case "action.yml", "action.yaml":
+		return true
+	case "SUMMARY.md", "envs.txt", "pathcmd.txt", "outputcmd.txt", "statecmd.txt":
+		return filepath.Dir(name) == "act/workflow"
+	}
+	return false
+}
+
+func unchanged(before, after os.FileInfo) bool {
+	return os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
+}
+
 func pack(root *os.Root, name string, out io.Writer) error {
 	before, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) && optionalSource(name) {
+		// Runner recognizes an empty archive as a missing optional file.
+		return tar.NewWriter(out).Close()
+	}
 	if err != nil {
 		return err
 	}
@@ -113,7 +134,7 @@ func pack(root *os.Root, name string, out io.Writer) error {
 		return errArchive
 	}
 	// Do not block if a step replaces the file with a FIFO.
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
 	}
@@ -122,10 +143,10 @@ func pack(root *os.Root, name string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(before, info) {
+	if !unchanged(before, info) {
 		return errArchive
 	}
-	if info.Size() > maxArchiveBytes {
+	if info.Size() > MaxArchiveBytes {
 		return errLimit
 	}
 
@@ -136,6 +157,13 @@ func pack(root *os.Root, name string, out io.Writer) error {
 	}
 	if _, err := io.CopyN(tw, f, info.Size()); err != nil {
 		return err
+	}
+	after, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !unchanged(info, after) {
+		return errArchive
 	}
 	return tw.Close()
 }

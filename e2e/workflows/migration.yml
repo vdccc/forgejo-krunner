@@ -1,0 +1,49 @@
+name: Verify the migration cache
+on:
+  workflow_dispatch:
+    inputs:
+      key:
+        type: string
+        description: Fixture cache key
+        required: true
+      expected:
+        type: string
+        description: Expected COPY result (cold or cached)
+        required: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write a cluster-specific marker
+        env:
+          KEY: ${{ inputs.key }}
+        run: |
+          set -eu
+          mkdir context
+          printf '%s\n' "$KEY" > context/marker
+          printf 'FROM scratch\nCOPY marker /marker\n' > context/Dockerfile
+      - name: Verify the exported bytes and the COPY vertex
+        env:
+          KEY: ${{ inputs.key }}
+          EXPECTED: ${{ inputs.expected }}
+        run: |
+          set -eu
+          test "$(cat context/marker)" = "$KEY"
+          timeout 90s buildctl --addr "$BUILDKIT_HOST" --tlscacert /etc/buildkit/ca.pem \
+            --tlscert /etc/buildkit/cert.pem --tlskey /etc/buildkit/key.pem \
+            build --progress=plain --frontend=dockerfile.v0 --local context=context \
+            --local dockerfile=context --output type=local,dest=result 2>progress
+          test "$(cat result/marker)" = "$KEY"
+          observed=$(awk '
+            /COPY marker \/marker/ {copy[$1]=1}
+            copy[$1] && $2 == "CACHED" {hit=1}
+            copy[$1] && $2 == "DONE" {done=1}
+            END {if (hit) print "cached"; else if (done) print "cold"; else exit 1}' progress)
+          test "$observed" = "$EXPECTED"
+          printf '%s:%s:%s\n' "$GITHUB_RUN_ID" "$(cat result/marker)" "$observed" > /tmp/result.new
+          mv /tmp/result.new /tmp/migration-result
+          for i in $(seq 1 180); do
+            if test -f /tmp/migration-read; then exit 0; fi
+            sleep 1
+          done
+          exit 1

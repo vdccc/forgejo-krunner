@@ -1,0 +1,17 @@
+{{- /* Helm 3 reads --logs by hook Pod name after success cleanup. */ -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ printf "%s-test" .Release.Name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+    app.kubernetes.io/component: "test"
+  annotations:
+    {{- include "krunner.annotations" . | nindent 4 }}
+    helm.sh/hook: "test"
+    helm.sh/hook-delete-policy: "before-hook-creation"
+    krunner.forgejo.org/desired: {{ include "krunner.desired" . | quote }}
+spec:
+  activeDeadlineSeconds: 630
+  {{- include "krunner.maintenancePod" (dict "root" . "operation" "test") | nindent 2 }}

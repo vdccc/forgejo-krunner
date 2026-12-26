@@ -1,0 +1,28 @@
+{
+  "context": "k3d-ci",
+  "namespace": "krunner",
+  "release": "ci",
+  "installation": "dc6c4a27-9f8c-42d2-bec0-b11b5943c092",
+  "previousInstallation": "431aca3c-0388-4a14-978e-63dec94a4ace",
+  "claims": [
+    {
+      "name": "buildkit-default-0",
+      "uid": "cd1eef68-7b6c-4008-b6e5-2560d67ac949",
+      "pool": "default",
+      "poolUID": "0863e5f7-8483-4f5c-b940-a67f0b37e528",
+      "previousPoolUID": "0306b388-bf18-4219-84f4-dfb8ef2a4e9e",
+      "shard": 0,
+      "storageClassName": "local-path",
+      "storageSize": "32Gi"
+    }
+  ],
+  "namespaces": [
+    {
+      "name": "krunner-jobs-3c12e8ce-ubuntu",
+      "uid": "c80eaaaf-7ef7-4869-94e3-1d3b2ee72766",
+      "pool": "ubuntu",
+      "poolUID": "a5247d66-cafc-4868-b95a-010bc22a31c1",
+      "previousPoolUID": "370e2d70-929c-4a2c-a738-68e9eb1c984f"
+    }
+  ]
+}

@@ -4,71 +4,93 @@ on:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
+  qualify:
+    uses: ./.github/workflows/test.yml
+
   release:
+    needs: qualify
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v6.0.2
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Require the qualified commit at the release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/setup
 
       - name: Log in to GHCR
         env:
           GH_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        run: |
+          set -euo pipefail
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXXXXXX")
+          export DOCKER_CONFIG
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
 
       - name: Publish Linux amd64 images
-        shell: bash
-        env:
-          REGISTRY: ghcr.io
         run: |
           set -euo pipefail
           publish() {
-            local image="$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/$2" digest
+            local image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$2" digest
             docker buildx build --push --platform linux/amd64 \
               --file "build/$1.Dockerfile" --tag "$image:$GITHUB_REF_NAME" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --metadata-file "$RUNNER_TEMP/$1.json" .
             digest=$(jq -er '.["containerimage.digest"]' "$RUNNER_TEMP/$1.json")
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
             echo "$3=$image@$digest" >> "$GITHUB_ENV"
           }
           publish plugin forgejo-krunner PLUGIN_IMAGE
           publish ubuntu ci-ubuntu JOB_IMAGE
 
-      - name: Package and validate the Helm chart
-        shell: bash
+      - name: Package and test the release archive
         run: |
           set -euo pipefail
-          version=${GITHUB_REF_NAME#v}
-          yq -i '.pluginImage = strenv(PLUGIN_IMAGE) | .jobImage = strenv(JOB_IMAGE)' examples/values.yaml
-          flags=(
-            -n krunner
-            --set-string forgejoURL=https://forgejo.example.org
-            --set-string forgejoScope=repo:example/example
-            --set-string pluginImage="$PLUGIN_IMAGE"
-            --set-string jobImage="$JOB_IMAGE"
-          )
-          helm lint examples "${flags[@]}"
-          helm package examples --version "$version" --app-version "$GITHUB_REF_NAME"
-          mv "forgejo-krunner-$version.tgz" forgejo-krunner.tgz
-          helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 >/dev/null
-          helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 \
-            --set defaultBuildkitPool.enabled=true >/dev/null
-          helm template krunner forgejo-krunner.tgz "${flags[@]}" --kube-version 1.33.0 \
-            --set defaultPool.buildkitPool=default,defaultBuildkitPool.enabled=true >/dev/null
+          archive="$RUNNER_TEMP/forgejo-krunner-$VERSION.tgz"
+          bash scripts/package-chart.sh "$VERSION" "$GITHUB_REF_NAME" "$PLUGIN_IMAGE" "$JOB_IMAGE" "$RUNNER_TEMP"
+          bash scripts/verify-release.sh "$archive" "$PLUGIN_IMAGE" "$JOB_IMAGE"
+          bash scripts/test-chart.sh "$archive" "$PLUGIN_IMAGE" "$JOB_IMAGE"
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
 
-      - name: Publish OCI chart
+      - name: Push OCI chart and verify anonymous consumer access
+        run: |
+          set -euo pipefail
+          repo="oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          HELM_REGISTRY_CONFIG="$DOCKER_CONFIG/config.json" helm push "$ARCHIVE" "$repo"
+          bash scripts/verify-published.sh public "$repo" "$VERSION" "$ARCHIVE" "$PLUGIN_IMAGE" "$JOB_IMAGE"
+
+      - name: Verify the attached archive before publishing the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          helm push forgejo-krunner.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
-
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" forgejo-krunner.tgz --verify-tag --generate-notes
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          asset="$RUNNER_TEMP/forgejo-krunner.tgz"
+          cp "$ARCHIVE" "$asset"
+          gh release create "$tag" "$asset" --draft --verify-tag --generate-notes
+          dir=$(mktemp -d)
+          gh release download "$tag" --pattern forgejo-krunner.tgz --dir "$dir"
+          cmp "$ARCHIVE" "$dir/forgejo-krunner.tgz"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh release edit "$tag" --draft=false

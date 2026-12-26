@@ -7,10 +7,8 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 const (
@@ -18,10 +16,7 @@ const (
 	maxRequestBytes = 8 << 20
 )
 
-var (
-	errRequest = errors.New("invalid job request")
-	errLaunch  = errors.New("cannot launch command")
-)
+var errRequest = errors.New("invalid job request")
 
 // Request is one newline-terminated JSON object, followed by raw tar for unpack.
 type Request struct {
@@ -33,12 +28,12 @@ type Request struct {
 
 func closeReader(r io.Closer) { _ = r.Close() }
 
-// Run maps the wire path /shared to root. A successful exec replaces this process.
+// Run maps /shared to root for one operation. Only exec uses framed output.
 func Run(root string, in io.Reader, out io.Writer) error {
 	reader := bufio.NewReader(io.LimitReader(in, maxRequestBytes+1))
 	line, err := reader.ReadBytes('\n')
 	var req Request
-	if err != nil || json.Unmarshal(line, &req) != nil {
+	if err != nil || len(line) > maxRequestBytes || json.Unmarshal(line, &req) != nil {
 		return errRequest
 	}
 	name, ok := relativePath(req.Path)
@@ -59,7 +54,7 @@ func Run(root string, in io.Reader, out io.Writer) error {
 		// Include any tar data buffered while reading the line, then lift its limit.
 		return unpack(mount, name, io.MultiReader(reader, in))
 	case "exec":
-		return launch(mount, name, req)
+		return launch(mount, name, req, out)
 	default:
 		return errRequest
 	}
@@ -71,42 +66,4 @@ func relativePath(path string) (string, bool) {
 	}
 	name, ok := strings.CutPrefix(path, Root+"/")
 	return name, ok && filepath.IsLocal(name)
-}
-
-func launch(root *os.Root, name string, req Request) error {
-	if len(req.Command) == 0 || req.Command[0] == "" {
-		return errRequest
-	}
-	if err := root.MkdirAll(name, 0o755); err != nil {
-		return err
-	}
-	dir, err := root.OpenFile(name, os.O_RDONLY|syscall.O_DIRECTORY, 0)
-	if err != nil {
-		return err
-	}
-	defer closeReader(dir)
-	if err := dir.Chdir(); err != nil {
-		return err
-	}
-
-	for key, value := range req.Env {
-		if err := os.Setenv(key, value); err != nil {
-			return errRequest
-		}
-	}
-	program, err := exec.LookPath(req.Command[0])
-	if err != nil {
-		return errLaunch
-	}
-
-	// The command has no input stream. Do not pass through the control channel.
-	null, err := os.Open(os.DevNull)
-	if err != nil {
-		return err
-	}
-	defer closeReader(null)
-	if err := syscall.Dup3(int(null.Fd()), 0, 0); err != nil {
-		return err
-	}
-	return syscall.Exec(program, req.Command, os.Environ())
 }

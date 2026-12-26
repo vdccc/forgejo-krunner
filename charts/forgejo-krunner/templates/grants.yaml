@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-grants" .Release.Name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" . | nindent 4 }}
+data:
+  grants.json: {{ include "krunner.namespaces" . | quote }}
+  managed.json: {{ include "krunner.managed" . | quote }}
+  desired.json: {{ include "krunner.desired" . | quote }}
+{{- if and .Values.rbac.create (eq .Values.rbac.mode "restricted") }}
+{{- range $pool, $grant := include "krunner.grants" . | fromJson }}
+{{- if $grant.createNamespace }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $grant.namespace | quote }}
+  labels:
+    {{- include "krunner.labels" $ | nindent 4 }}
+    pod-security.kubernetes.io/enforce: restricted
+  annotations:
+    {{- include "krunner.annotations" $ | nindent 4 }}
+    helm.sh/resource-policy: keep
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-grant" $.Release.Name | quote }}
+  namespace: {{ $grant.namespace | quote }}
+  labels:
+    {{- include "krunner.labels" $ | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" $ | nindent 4 }}
+data:
+  release: {{ include "krunner.hash" $ | quote }}
+  pool: {{ $pool | quote }}
+{{- end }}
+{{- end }}

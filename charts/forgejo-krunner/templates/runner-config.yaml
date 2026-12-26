@@ -1,0 +1,21 @@
+{{- define "krunner.runnerConfig" -}}
+cache:
+  enabled: false
+container:
+  workdir_parent: shared/workdir
+plugins:
+  k8s:
+    address: unix:///run/krunner/backend.sock
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-runner-config" .Release.Name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" . | nindent 4 }}
+data:
+  config.yml: |-
+    {{- include "krunner.runnerConfig" . | nindent 4 }}

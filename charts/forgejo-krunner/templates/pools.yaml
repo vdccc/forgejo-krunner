@@ -1,0 +1,18 @@
+{{- $runners := include "krunner.runnerPools" . | fromJson -}}
+{{- $builders := include "krunner.buildkitPools" . | fromJson -}}
+{{- range $kind, $pools := dict "RunnerPool" $runners "BuildKitPool" $builders }}
+{{- range $name, $spec := $pools }}
+---
+apiVersion: krunner.forgejo.org/v1alpha1
+kind: {{ $kind }}
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "krunner.labels" $ | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" $ | nindent 4 }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
+{{- end }}

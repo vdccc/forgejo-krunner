@@ -1,44 +1,53 @@
 'use strict';
 
-const { execFileSync } = require('node:child_process');
-const { existsSync, readFileSync } = require('node:fs');
-const { join } = require('node:path');
+const { openAsBlob, statSync } = require('node:fs');
+const { basename } = require('node:path');
+const { HOST, OWNER, readAuth } = require('../shared.cjs');
 
-function input(name, fallback = '') {
-  const value = process.env[`INPUT_${name.toUpperCase()}`];
-  return value === undefined || value === '' ? fallback : value;
+function destination(server, host, owner) {
+  if (!OWNER.test(owner) || !HOST.test(host)) return null;
+  // URL normalization would silently drop empty userinfo, query or fragment delimiters.
+  if (!/^https:\/\/[^/@?#\\\s]+(?:\/[^?#\\\s]*)?$/i.test(server)) return null;
+  const url = URL.parse(server);
+  const registry = URL.parse(`https://${host}`);
+  if (!url || url.host !== registry?.host) return null;
+
+  const base = url.pathname.replace(/\/+$/, '');
+  url.pathname = `${base}/api/packages/${encodeURIComponent(owner)}/helm/api/charts`;
+  return url;
 }
 
-function main() {
-  const chart = input('chart');
-  if (!chart || !existsSync(chart)) {
-    throw new Error(`Chart archive not found: ${JSON.stringify(chart)}`);
-  }
-  const directory = process.env.DOCKER_CONFIG;
-  const host = process.env.REGISTRY_HOST;
-  const owner = input('owner', process.env.REGISTRY_OWNER || '');
-  if (!directory || !host || !owner) {
-    throw new Error('Run the configure action before publishing charts');
-  }
-  const config = JSON.parse(readFileSync(join(directory, 'config.json'), 'utf8'));
-  const auth = config.auths?.[host]?.auth;
-  if (typeof auth !== 'string' || !auth) {
-    throw new Error(`No registry credentials for ${host}`);
-  }
-  const server = (process.env.GITHUB_SERVER_URL || '').trim().replace(/\/+$/, '');
-  if (!/^https?:\/\//.test(server)) {
-    throw new Error('Expected a Forgejo server URL');
-  }
-  const url = `${server}/api/packages/${owner}/helm/api/charts`;
-  execFileSync('curl', ['-fsS', '--header', `Authorization: Basic ${auth}`, '--form', `chart=@${chart}`, url], {
-    stdio: 'inherit',
-  });
-  console.log(`Published ${chart} to ${url}`);
-}
-
-try {
-  main();
-} catch (error) {
-  console.error(error.message);
+function fail(message) {
+  console.error(`Chart upload failed: ${message}`);
   process.exitCode = 1;
 }
+
+async function main() {
+  const { DOCKER_CONFIG, REGISTRY_HOST, REGISTRY_OWNER, GITHUB_SERVER_URL, INPUT_CHART } = process.env;
+  const owner = process.env.INPUT_OWNER || REGISTRY_OWNER;
+  if (!DOCKER_CONFIG || !REGISTRY_HOST || !owner) {
+    return fail('Run the configure action before publishing charts');
+  }
+  const url = destination(GITHUB_SERVER_URL, REGISTRY_HOST, owner);
+  if (!url) return fail('Expected an HTTPS Forgejo URL matching the registry and a valid owner');
+  if (!INPUT_CHART || !statSync(INPUT_CHART, { throwIfNoEntry: false })?.isFile()) {
+    return fail('Expected a chart archive file');
+  }
+
+  const auth = readAuth(DOCKER_CONFIG, REGISTRY_HOST);
+  if (!auth) return fail('Invalid registry credentials');
+  const body = new FormData();
+  body.set('chart', await openAsBlob(INPUT_CHART), basename(INPUT_CHART));
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Basic ${auth}` },
+    body,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(60_000),
+  });
+  await response.body?.cancel();
+  if (!response.ok) return fail(`HTTP ${response.status}`);
+  console.log('Published Helm chart');
+}
+
+main().catch(() => fail('Unable to prepare or send request'));

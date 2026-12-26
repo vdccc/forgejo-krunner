@@ -15,14 +15,17 @@ import (
 )
 
 func (b *backend) delete(ctx context.Context, p *v1.Pod) error {
+	if p.Namespace != b.opts.Namespace || !b.opts.Owner.Matches(p) {
+		return status.Error(codes.FailedPrecondition, "job pod identity mismatch")
+	}
 	err := b.pods.Delete(ctx, p.Name, metav1.DeleteOptions{
-		Preconditions: &metav1.Preconditions{UID: &p.UID},
+		Preconditions: &metav1.Preconditions{UID: &p.UID, ResourceVersion: &p.ResourceVersion},
 	})
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
 	if err != nil {
-		return status.Errorf(codes.Unavailable, "delete job pod: %v", err)
+		return status.Error(codes.Unavailable, "delete job pod failed")
 	}
 	return wait.PollUntilContextCancel(ctx, 250*time.Millisecond, true, func(ctx context.Context) (bool, error) {
 		current, err := b.pods.Get(ctx, p.Name, metav1.GetOptions{})
@@ -30,7 +33,7 @@ func (b *backend) delete(ctx context.Context, p *v1.Pod) error {
 			return true, nil
 		}
 		if err != nil {
-			return false, err
+			return false, status.Error(codes.Unavailable, "confirm job pod removal failed")
 		}
 		return current.UID != p.UID, nil
 	})
@@ -54,32 +57,17 @@ func (b *backend) Remove(_ context.Context, req *pb.RemoveRequest) (*pb.RemoveRe
 	return &pb.RemoveResponse{}, nil
 }
 
-func (b *backend) cleanup(id string) {
-	if _, err := b.Remove(context.Background(), &pb.RemoveRequest{EnvironmentId: id}); err != nil {
-		slog.Error("job cleanup failed", "pod", id, "error", err)
+// Discard the observed Pod, never a later occupant of the same name.
+func (b *backend) discard(p *v1.Pod) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := b.delete(ctx, p); err != nil {
+		slog.Error("job cleanup failed", "pod", p.Name, "error", err)
 	}
 }
 
-func (b *backend) sweep(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	pods, err := b.pods.List(ctx, metav1.ListOptions{LabelSelector: ownerLabel + "=" + owner})
-	if err != nil {
-		slog.Error("list managed jobs", "error", err)
-		return
-	}
-	for i := range pods.Items {
-		p := &pods.Items[i]
-		limit := maxLifetime
-		if seconds := p.Spec.ActiveDeadlineSeconds; seconds != nil {
-			limit = min(limit, time.Duration(*seconds)*time.Second)
-		}
-		// Pending Pods don't have a kubelet start time yet.
-		if !terminated(p) && time.Since(p.CreationTimestamp.Time) < limit {
-			continue
-		}
-		if err := b.delete(ctx, p); err != nil {
-			slog.Error("expire job", "pod", p.Name, "error", err)
-		}
+func (b *backend) cleanup(id string) {
+	if _, err := b.Remove(context.Background(), &pb.RemoveRequest{EnvironmentId: id}); err != nil {
+		slog.Error("job cleanup failed", "pod", id, "error", err)
 	}
 }

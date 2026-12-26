@@ -1,0 +1,7 @@
+forgejo:
+  url: https://forgejo.example.org
+  scope: repo:owner/project
+
+# Binds ubuntu-latest to one rootless worker with a retained 32Gi cache.
+buildkit:
+  enabled: true

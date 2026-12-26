@@ -1,0 +1,6 @@
+{
+  "runnerPools": {
+    "linux": "registry.example.org/ci/job@sha256:4def39b4155e2785cbc53c8f2d5947d18fb54a2dc844a7cae2fd0c016ba1ab3e"
+  },
+  "buildkitPools": ["cache"]
+}

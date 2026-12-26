@@ -3,37 +3,111 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
+env:
+  GOTOOLCHAIN: local
+
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6.0.2
         with:
           persist-credentials: false
-
-      - uses: actions/setup-go@v6.0.0
-        with:
-          go-version-file: go.mod
-
-      - name: Install Helm
-        shell: bash
+      - uses: ./.github/actions/setup
+      - name: Install lint and sandbox tools
+        working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP"
-          curl -fsSLo helm.tgz https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz
-          echo 'a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496  helm.tgz' | sha256sum -c
-          tar -xzf helm.tgz linux-amd64/helm
-          echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
+          curl -fsSLo lint.tgz https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz
+          echo '9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758  lint.tgz' | sha256sum -c
+          tar -xzf lint.tgz golangci-lint-2.16.0-linux-amd64/golangci-lint
+          echo "$RUNNER_TEMP/golangci-lint-2.16.0-linux-amd64" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          bwrap --unshare-user --ro-bind / / /bin/true
+      - name: Check Go toolchain and dependency boundaries
+        run: |
+          set -euo pipefail
+          version=$(go list -m -f '{{.GoVersion}}')
+          [[ $version =~ ^1\.27\.[0-9]+$ ]]
+          test "$(go env GOVERSION)" = "go$version"
+          test "$(cd integration && go list -m -f '{{.GoVersion}}')" = "$version"
+          go mod tidy -diff
+          (cd integration && go mod tidy -diff)
+          base=github.com/vdccc/forgejo-krunner/internal
+          deps() { go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' "$@" | sort -u; }
+          deps ./internal/{core,scheduler} > "$RUNNER_TEMP/core"
+          deps ./internal/job > "$RUNNER_TEMP/job"
+          printf '%s\n' "$base/core" "$base/scheduler" | diff -u - "$RUNNER_TEMP/core"
+          printf '%s\n' "$base/job" | diff -u - "$RUNNER_TEMP/job"
+      - name: Exercise Go and Runner contracts
+        run: |
+          set -euo pipefail
+          go build -mod=readonly ./cmd/...
+          go test -mod=readonly ./...
+          go test -race -mod=readonly ./internal/{core,controller,kube,forgejo}
+          go vet ./...
+          golangci-lint run ./...
+          (cd integration && go test -mod=readonly -count=1 . && go vet . && golangci-lint run .)
+          go test -run '^$' -bench '^Benchmark(Schedule|IdleObservation|ExecFrames)$' -benchmem -benchtime=100ms -count=3 ./internal/{scheduler,controller,job}
+      - name: Test release actions
+        run: node --test actions/release.test.cjs
+      - name: Decode staged Helm archive and test rejection cases
+        run: bash scripts/test-chart.sh
+      - name: Build and verify both local images without publishing
+        run: |
+          set -euo pipefail
+          docker buildx build --load -t krunner-plugin:test -f build/plugin.Dockerfile .
+          docker buildx build --load -t krunner-job:test -f build/ubuntu.Dockerfile .
+          bash scripts/verify-images.sh krunner-plugin:test krunner-job:test
 
-      - name: Run Go tests
-        run: go test -mod=readonly -count=1 ./...
+  cluster:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {suite: smoke, forgejo: '15.0.15'}
+          - {suite: smoke, forgejo: '17.0.5'}
+          - {suite: runtime, forgejo: '17.0.5'}
+          - {suite: lifecycle, forgejo: '17.0.5'}
+          - {suite: migration, forgejo: '15.0.15'}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Install isolated cluster tools
+        working-directory: ${{ runner.temp }}/linux-amd64
+        run: |
+          set -euo pipefail
+          curl -fsSLo k3d https://github.com/k3d-io/k3d/releases/download/v5.9.0/k3d-linux-amd64
+          echo '06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0  k3d' | sha256sum -c
+          curl -fsSLo kubectl https://dl.k8s.io/release/v1.33.13/bin/linux/amd64/kubectl
+          echo '316d712726d857c20744c57cb36aa47cfc79bc0af7e82cebf3780244b654c073  kubectl' | sha256sum -c
+          chmod +x k3d kubectl
+      - name: Qualify pulled chart against disposable Forgejo
+        run: bash e2e/run.sh --suite '${{ matrix.suite }}' --forgejo '${{ matrix.forgejo }}'
 
-      - name: Run integration tests
-        run: (cd integration && go test -mod=readonly -count=1 ./...)
-
-      - name: Render Helm chart
-        run: bash examples/tests/render.sh
+  qualified:
+    name: qualified
+    needs: [test, cluster]
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every suite for this revision
+        run: |
+          test '${{ needs.test.result }}' = success
+          test '${{ needs.cluster.result }}' = success
+          printf 'Qualified %s\n' "$GITHUB_SHA"

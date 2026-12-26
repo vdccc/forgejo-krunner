@@ -1,0 +1,194 @@
+{{- define "krunner.rbac.binding" -}}
+{{- $role := ternary "Role" "ClusterRole" (hasKey . "namespace") -}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {{ $role }}Binding
+metadata:
+  name: {{ .name | quote }}
+  {{- if .namespace }}
+  namespace: {{ .namespace | quote }}
+  {{- end }}
+  labels:
+    {{- include "krunner.labels" .root | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" .root | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: {{ $role }}
+  name: {{ .name | quote }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .account | quote }}
+    namespace: {{ .root.Release.Namespace | quote }}
+{{- end -}}
+
+{{/* The controller checks these exact permissions in internal/pools/rbac.go.
+     Dynamic RoleBindings are created only after the namespace UID is recorded. */}}
+{{- define "krunner.rbac.jobRoles" -}}
+{{- $root := .root -}}
+{{- $manager := printf "%s-manager" .prefix -}}
+{{- $plugin := printf "%s-plugin" .prefix -}}
+{{- range $name := list $manager $plugin }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {{ ternary "Role" "ClusterRole" (hasKey $ "namespace") }}
+metadata:
+  name: {{ $name | quote }}
+  {{- if $.namespace }}
+  namespace: {{ $.namespace | quote }}
+  {{- end }}
+  labels:
+    {{- include "krunner.labels" $root | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" $root | nindent 4 }}
+rules:
+  {{- if eq $name $manager }}
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [serviceaccounts, resourcequotas, configmaps]
+    verbs: [get, create, update, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, create, update, delete, list]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [buildkit-client]
+    verbs: [get, update, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    resourceNames: [{{ $manager | quote }}, {{ $plugin | quote }}]
+    verbs: [get]
+  {{- else }}
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+  {{- end }}
+{{- if $.namespace }}
+{{- $account := include "krunner.controllerSA" $root }}
+{{- if eq $name $plugin }}
+{{- $account = printf "krunner-runner-%s" $.pool }}
+{{- end }}
+{{ include "krunner.rbac.binding" (dict "root" $root "name" $name "namespace" $.namespace "account" $account) }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- if .Values.rbac.create }}
+{{- $controller := printf "%s-controller" .Release.Name }}
+{{- $maintenance := printf "%s-maintenance" .Release.Name }}
+{{- $controllerSA := include "krunner.controllerSA" . }}
+{{- $maintenanceSA := include "krunner.maintenanceSA" . }}
+{{- $ns := .Release.Namespace }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $controller | quote }}
+  namespace: {{ $ns | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" . | nindent 4 }}
+rules:
+  - apiGroups: [krunner.forgejo.org]
+    resources: [runnerpools, buildkitpools]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [krunner.forgejo.org]
+    resources: [runnerpools/status, buildkitpools/status]
+    verbs: [get, update, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [""]
+    resources: [secrets, services, persistentvolumeclaims, configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [get, create, update, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+{{ include "krunner.rbac.binding" (dict "root" . "name" $controller "namespace" $ns "account" $controllerSA) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $maintenance | quote }}
+  namespace: {{ $ns | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" . | nindent 4 }}
+rules:
+  - apiGroups: [krunner.forgejo.org]
+    resources: [runnerpools, buildkitpools]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames:
+      - {{ printf "%s-identity" .Release.Name | quote }}
+      - {{ printf "%s-grants" .Release.Name | quote }}
+      - {{ $maintenance | quote }}
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [{{ $maintenance | quote }}]
+    verbs: [patch, update]
+  - apiGroups: [""]
+    resources: [pods, secrets]
+    verbs: [list]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [list]
+{{ include "krunner.rbac.binding" (dict "root" . "name" $maintenance "namespace" $ns "account" $maintenanceSA) }}
+
+{{- $prefix := printf "krunner-%s" (include "krunner.hash" .) }}
+{{- if eq .Values.rbac.mode "dynamic" }}
+{{- include "krunner.rbac.jobRoles" (dict "root" . "prefix" $prefix) }}
+{{- $bootstrap := printf "%s-bootstrap" $prefix }}
+{{- $manager := printf "%s-manager" $prefix }}
+{{- $plugin := printf "%s-plugin" $prefix }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $bootstrap | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, create]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [create]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    resourceNames: [{{ $manager | quote }}, {{ $plugin | quote }}]
+    verbs: [get, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [{{ $manager | quote }}, {{ $plugin | quote }}]
+    verbs: [get, bind]
+{{ include "krunner.rbac.binding" (dict "root" . "name" $bootstrap "account" $controllerSA) }}
+{{- else }}
+{{- range $pool, $grant := include "krunner.grants" . | fromJson }}
+{{- include "krunner.rbac.jobRoles" (dict "root" $ "prefix" $prefix "namespace" $grant.namespace "pool" $pool) }}
+{{- end }}
+{{- end }}
+{{- end }}

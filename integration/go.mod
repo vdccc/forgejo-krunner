@@ -1,6 +1,6 @@
 module github.com/vdccc/forgejo-krunner/integration
 
-go 1.26.0
+go 1.27.5
 
 require (
 	code.forgejo.org/forgejo/runner/v13 v13.3.0

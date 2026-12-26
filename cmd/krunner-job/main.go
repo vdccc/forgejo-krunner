@@ -9,7 +9,8 @@ import (
 
 func main() {
 	if len(os.Args) != 1 || job.Run(job.Root, os.Stdin, os.Stdout) != nil {
-		// Even a path or a failed executable lookup may contain a step secret.
+		// Command failures travel in frames. Keep transport diagnostics off
+		// stdout and never include a potentially sensitive request or path.
 		fmt.Fprintln(os.Stderr, "krunner-job: operation failed")
 		os.Exit(1)
 	}

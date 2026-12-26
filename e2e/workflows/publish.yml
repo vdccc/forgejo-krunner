@@ -1,0 +1,43 @@
+name: Promote and upload without a builder
+on: workflow_dispatch
+jobs:
+  publish:
+    runs-on: release-only
+    steps:
+      - uses: __FORGEJO_URL__/krunnerci/actions-source/actions/configure@__ACTIONS_SHA__
+        with:
+          registry_only: 'true'
+          username: ${{ secrets.REGISTRY_USER }}
+          token: ${{ secrets.REGISTRY_TOKEN }}
+      - shell: bash
+        run: |
+          set -euo pipefail
+          test -z "${BUILDKIT_HOST+x}${BUILDKIT_TLS_DIR+x}${KRUNNER_VERIFIED_BUILDKIT+x}"
+          test ! -e /etc/buildkit/key.pem
+          test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
+          test "$GITHUB_REF" = refs/heads/main
+          mkdir proof
+          printf 'apiVersion: v2\nname: proof\nversion: 1.0.0\n' > proof/Chart.yaml
+          printf 'publishedBy: "%s"\n' "$GITHUB_RUN_ID" > proof/values.yaml
+          helm package proof
+      - id: promotion
+        uses: __FORGEJO_URL__/krunnerci/actions-source/actions/promote@__ACTIONS_SHA__
+        with:
+          images: '["proof"]'
+          source_tag: candidate
+          target_tag: verified
+          token: ${{ github.token }}
+      - uses: __FORGEJO_URL__/krunnerci/actions-source/actions/helm-upload@__ACTIONS_SHA__
+        with:
+          chart: proof-1.0.0.tgz
+      - shell: bash
+        env:
+          PROMOTED: ${{ steps.promotion.outputs.promoted }}
+        run: |
+          set -euo pipefail
+          test "$PROMOTED" = true
+          candidate=$(crane digest "$REGISTRY/proof:candidate")
+          verified=$(crane digest "$REGISTRY/proof:verified")
+          test "$candidate" = "$verified"
+          echo "krunner chart: $(sha256sum proof-1.0.0.tgz | cut -d' ' -f1)"
+          echo "krunner proof: $GITHUB_RUN_ID"

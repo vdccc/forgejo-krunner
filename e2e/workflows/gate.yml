@@ -1,0 +1,81 @@
+name: Hold one attempt
+on:
+  workflow_dispatch:
+    inputs:
+      key:
+        type: string
+        required: true
+        description: Unique gate name
+      probe:
+        type: string
+        default: none
+        description: none, siblings, or silent
+jobs:
+  hold:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        env:
+          KEY: ${{ inputs.key }}
+          PROBE: ${{ inputs.probe }}
+        run: |
+          set -euo pipefail
+          [[ $KEY =~ ^[a-z0-9-]+$ ]]
+          test ! -e marker
+          test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
+          printf '%s' "$KEY" > marker
+          if [[ $PROBE == siblings ]]; then
+            timeout 20 buildctl --addr "$BUILDKIT_HOST" --tlsdir /etc/buildkit debug workers > workers
+            grep -q linux/amd64 workers
+            node --input-type=module <<'JS'
+          import { lookup } from 'node:dns/promises';
+          import { connect } from 'node:net';
+          const host = new URL(process.env.BUILDKIT_HOST).hostname;
+          const match = /^buildkit-default-([01])\.(.+)$/.exec(host);
+          if (!match) throw new Error('Unexpected assigned BuildKit endpoint');
+          const sibling = `buildkit-default-${1 - Number(match[1])}.${match[2]}`;
+          const { address } = await lookup(sibling);
+          const probe = connect(1234, address);
+          probe.setTimeout(4000, () => probe.destroy());
+          probe.on('connect', () => { throw new Error('Cross-shard TCP connection succeeded'); });
+          probe.on('error', err => {
+            if (!['ETIMEDOUT', 'ECONNREFUSED', 'EHOSTUNREACH', 'EACCES'].includes(err.code)) throw err;
+          });
+          JS
+          fi
+      - shell: bash
+        env:
+          KEY: ${{ inputs.key }}
+          PROBE: ${{ inputs.probe }}
+          PACKAGE_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "krunner proof: $GITHUB_RUN_ID"
+          node --input-type=module <<'JS'
+          import { hostname } from 'node:os';
+          import { setTimeout as delay } from 'node:timers/promises';
+          const { KEY: key, GITHUB_RUN_ID: id, GITHUB_REPOSITORY: repo, PACKAGE_TOKEN } = process.env;
+          const base = `__FORGEJO_URL__/api/packages/krunnerci/generic/krunner-gates/1/${key}`;
+          const auth = Buffer.from(`krunnerci:${PACKAGE_TOKEN}`).toString('base64');
+          const request = (suffix, options) => fetch(base + suffix, {
+            headers: { Authorization: `Basic ${auth}` }, redirect: 'error',
+            signal: AbortSignal.timeout(15000), ...options,
+          });
+          const body = JSON.stringify({ key, id, repo, pod: hostname(), builder: process.env.BUILDKIT_HOST });
+          const sent = await request('.running', { method: 'PUT', body });
+          if (sent.status !== 201) throw new Error(`Gate marker HTTP ${sent.status}`);
+          if (process.env.PROBE === 'silent') {
+            await delay(900000);
+            throw new Error('Silent command was not cancelled');
+          }
+          const deadline = Date.now() + 900000;
+          for (;;) {
+            if (Date.now() >= deadline) throw new Error('Gate release timed out');
+            const release = await request('.release');
+            if (release.status === 200 && await release.text() === key) break;
+            if (release.status !== 404) throw new Error(`Gate release HTTP ${release.status}`);
+            await release.body.cancel();
+            await delay(2000);
+          }
+          JS
+          test "$(cat marker)" = "$KEY"

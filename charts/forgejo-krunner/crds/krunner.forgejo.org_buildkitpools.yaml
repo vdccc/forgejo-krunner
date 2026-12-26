@@ -1,0 +1,186 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: buildkitpools.krunner.forgejo.org
+spec:
+  group: krunner.forgejo.org
+  names:
+    kind: BuildKitPool
+    listKind: BuildKitPoolList
+    plural: buildkitpools
+    singular: buildkitpool
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Ready
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+        - name: Shards
+          type: integer
+          jsonPath: .spec.shards
+        - name: Ready-Shards
+          type: integer
+          jsonPath: .status.readyShards
+        - name: Slots/Shard
+          type: integer
+          jsonPath: .spec.slotsPerShard
+        - name: Storage
+          type: string
+          jsonPath: .spec.storageSize
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            metadata:
+              type: object
+              properties:
+                name:
+                  type: string
+                  pattern: '^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$'
+            spec:
+              type: object
+              required: [shards, slotsPerShard, storageSize]
+              properties:
+                shards:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                  maximum: 16
+                slotsPerShard:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                  maximum: 16
+                storageSize: &quantity
+                  type: string
+                  maxLength: 64
+                  x-kubernetes-validations:
+                    - rule: "isQuantity(self) && quantity(self).isGreaterThan(quantity('0'))"
+                      message: must be a positive quantity
+                storageClassName:
+                  type: string
+                  maxLength: 253
+                  pattern: '^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$'
+                paused:
+                  type: boolean
+                  default: false
+                cacheRetention:
+                  type: string
+                  enum: [Retain, Delete]
+                  default: Retain
+                resources:
+                  type: object
+                  default: {}
+                  x-kubernetes-validations:
+                    - rule: >-
+                        !has(self.requests) || !has(self.limits)
+                        || ((!has(self.requests.cpu) || !has(self.limits.cpu) || quantity(self.requests.cpu).compareTo(quantity(self.limits.cpu)) <= 0)
+                        && (!has(self.requests.memory) || !has(self.limits.memory) || quantity(self.requests.memory).compareTo(quantity(self.limits.memory)) <= 0)
+                        && (!has(self.requests.ephemeral__dash__storage) || !has(self.limits.ephemeral__dash__storage)
+                        || quantity(self.requests.ephemeral__dash__storage).compareTo(quantity(self.limits.ephemeral__dash__storage)) <= 0))
+                      message: resource requests must not exceed limits
+                  properties:
+                    requests:
+                      type: object
+                      default: {}
+                      properties:
+                        cpu: {<<: *quantity, default: 250m}
+                        memory: {<<: *quantity, default: 512Mi}
+                        ephemeral-storage: *quantity
+                    limits:
+                      type: object
+                      default: {}
+                      properties:
+                        cpu: {<<: *quantity, default: "2"}
+                        memory: {<<: *quantity, default: 3Gi}
+                        ephemeral-storage: *quantity
+                nodeSelector:
+                  type: object
+                  default: {kubernetes.io/os: linux, kubernetes.io/arch: amd64}
+                  additionalProperties: &labelValue
+                    type: string
+                    pattern: '^([A-Za-z0-9]([-._A-Za-z0-9]{0,61}[A-Za-z0-9])?)?$'
+                  x-kubernetes-validations:
+                    - rule: self.all(k, !format.qualifiedName().validate(k).hasValue())
+                      message: nodeSelector keys must be Kubernetes label keys
+                    - rule: "!('kubernetes.io/os' in self) || self['kubernetes.io/os'] == 'linux'"
+                      message: only Linux nodes are supported
+                    - rule: "!('kubernetes.io/arch' in self) || self['kubernetes.io/arch'] != ''"
+                      message: architecture must not be empty
+                tolerations:
+                  type: array
+                  maxItems: 64
+                  items:
+                    type: object
+                    x-kubernetes-validations:
+                      - rule: "self.operator == 'Exists' ? !has(self.value) || self.value == '' : has(self.key) && self.key != ''"
+                        message: Exists requires an empty value and Equal requires a key
+                      - rule: "!has(self.tolerationSeconds) || (has(self.effect) && self.effect == 'NoExecute')"
+                        message: only NoExecute accepts tolerationSeconds
+                    properties:
+                      key:
+                        type: string
+                        maxLength: 317
+                        x-kubernetes-validations:
+                          - rule: "self == '' || !format.qualifiedName().validate(self).hasValue()"
+                            message: toleration key must be a Kubernetes label key
+                      operator:
+                        type: string
+                        enum: [Equal, Exists]
+                        default: Equal
+                      value: *labelValue
+                      effect:
+                        type: string
+                        enum: ["", NoSchedule, PreferNoSchedule, NoExecute]
+                      tolerationSeconds:
+                        type: integer
+                        format: int64
+                        minimum: 0
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                  format: int64
+                shards:
+                  type: integer
+                  format: int32
+                readyShards:
+                  type: integer
+                  format: int32
+                drainingShards:
+                  type: integer
+                  format: int32
+                availableSlots:
+                  type: integer
+                  format: int32
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required: [lastTransitionTime, message, reason, status, type]
+                    properties:
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+                      message:
+                        type: string
+                      observedGeneration:
+                        type: integer
+                        format: int64
+                      reason:
+                        type: string
+                      status:
+                        type: string
+                      type:
+                        type: string

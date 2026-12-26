@@ -1,0 +1,24 @@
+name: Set up KRunner build tools
+description: Install the compiler, action runtime and chart tooling for Linux amd64.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6.0.0
+      with:
+        go-version-file: go.mod
+        cache-dependency-path: |
+          go.sum
+          integration/go.sum
+    - uses: actions/setup-node@v7.2.0
+      with:
+        node-version: '24.24.0'
+        package-manager-cache: false
+    - name: Install Helm 3.20.2
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        set -euo pipefail
+        curl -fsSLo helm.tgz https://get.helm.sh/helm-v3.20.2-linux-amd64.tar.gz
+        echo '258e830a9e613c8a7a302d6059b4bb3b9758f2f3e1bb8ea0d707ce10a9a72fea  helm.tgz' | sha256sum -c
+        tar -xzf helm.tgz linux-amd64/helm
+        echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"

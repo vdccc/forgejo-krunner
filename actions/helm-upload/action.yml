@@ -1,5 +1,5 @@
 name: Upload Helm chart
-description: Upload a packaged Helm chart to the Forgejo package registry using configured registry credentials.
+description: Upload a packaged Helm chart over HTTPS to the configured Forgejo registry (not OCI).
 inputs:
   chart:
     description: Path to the packaged chart .tgz.
@@ -8,5 +8,5 @@ inputs:
     description: Forgejo package owner. Defaults to the configured registry owner.
     default: ''
 runs:
-  using: node20
+  using: node24
   main: index.cjs

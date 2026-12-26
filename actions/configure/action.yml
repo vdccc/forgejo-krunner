@@ -1,6 +1,10 @@
 name: Configure build and registry
-description: Verify the injected BuildKit worker and export BuildKit and registry environment for build, push and promote actions.
+description: Configure registry credentials and, by default, verify and export the injected BuildKit worker.
 inputs:
+  registry_only:
+    description: Export only registry credentials and variables without checking or configuring BuildKit.
+    required: false
+    default: 'false'
   address:
     description: Remote tcp://host:port BuildKit address. Defaults to the injected BUILDKIT_HOST environment variable.
     required: false
@@ -20,9 +24,9 @@ inputs:
     required: true
 outputs:
   buildkit_host:
-    description: BuildKit address.
+    description: BuildKit address, omitted in registry-only mode.
   buildkit_tls_dir:
-    description: BuildKit TLS directory.
+    description: BuildKit TLS directory, omitted in registry-only mode.
   registry:
     description: Registry host and lowercased owner for short image names.
   registry_host:

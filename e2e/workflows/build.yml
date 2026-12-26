@@ -1,0 +1,56 @@
+name: Build, push and export
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: __FORGEJO_URL__/krunnerci/actions-source/actions/configure@__ACTIONS_SHA__
+        with:
+          username: ${{ secrets.REGISTRY_USER }}
+          token: ${{ secrets.REGISTRY_TOKEN }}
+      - shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$KRUNNER_VERIFIED_BUILDKIT"
+          test -s /etc/buildkit/key.pem
+          test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
+          git -c http.followRedirects=false clone --depth 1 __FORGEJO_URL__/krunnerci/actions-source.git local
+          test "$(git -C local rev-parse HEAD)" = __ACTIONS_SHA__
+          mkdir context
+          printf 'run=%s\n' "$GITHUB_RUN_ID" > context/marker
+          printf 'FROM scratch\nCOPY marker /marker\n' > context/Dockerfile
+      - id: pushed
+        uses: __FORGEJO_URL__/krunnerci/actions-source/actions/build-and-push@__ACTIONS_SHA__
+        with:
+          image: proof
+          context: context
+          dockerfile: context/Dockerfile
+          tag: candidate
+      - uses: ./local/actions/buildkit-output
+        with:
+          context: context
+          dockerfile: context/Dockerfile
+          output: result
+      - shell: bash
+        env:
+          REFS: ${{ steps.pushed.outputs.refs }}
+          DIGESTS: ${{ steps.pushed.outputs.digests }}
+          IMAGES: ${{ steps.pushed.outputs.images }}
+        run: |
+          set -euo pipefail
+          crane digest "$REGISTRY/proof:candidate" > current
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          const { GITHUB_RUN_ID: id, REGISTRY, REFS, DIGESTS, IMAGES } = process.env;
+          const image = `${REGISTRY}/proof`;
+          const digest = JSON.parse(DIGESTS)[image];
+          assert.match(digest, /^sha256:[a-f0-9]{64}$/);
+          assert.deepEqual(JSON.parse(IMAGES), [image]);
+          assert.deepEqual(JSON.parse(REFS), { [image]: `${image}@${digest}` });
+          const exported = readFileSync('result/marker');
+          assert.deepEqual(exported, readFileSync('context/marker'));
+          assert.equal(readFileSync('current', 'utf8').trim(), digest);
+          console.log(`krunner image: ${digest}`);
+          console.log(`krunner proof: ${id}`);
+          JS

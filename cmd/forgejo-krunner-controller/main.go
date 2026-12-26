@@ -3,165 +3,155 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/vdccc/forgejo-krunner/internal/controller"
+	"github.com/vdccc/forgejo-krunner/internal/forgejo"
 	"github.com/vdccc/forgejo-krunner/internal/logging"
-	networkingv1 "k8s.io/api/networking/v1"
+	"github.com/vdccc/forgejo-krunner/internal/profile"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
 
-var imageDigestRE = regexp.MustCompile(`^\S+@sha256:[0-9a-f]{64}$`)
+type options struct {
+	controller.Config
+	hook                                   controller.MaintenanceConfig
+	maintenance                            bool
+	scope, tokenFile, logLevel, egressFile string
+}
 
-type stringList []string
+var errConfig = errors.New("invalid controller configuration")
 
-func (s *stringList) String() string { return strings.Join(*s, ",") }
+func parse(args []string) (*options, error) {
+	o := &options{maintenance: len(args) > 0 && args[0] == "maintenance"}
+	flags := flag.NewFlagSet("forgejo-krunner-controller", flag.ContinueOnError)
+	flags.StringVar(&o.Namespace, "namespace", "krunner", "dedicated control namespace")
+	flags.StringVar(&o.Release, "release", "", "Helm installation name")
+	flags.StringVar(&o.logLevel, "log-level", "info", "debug, info, warn or error")
+	flags.StringVar(&o.ForgejoURL, "forgejo-url", "", "Forgejo base URL")
+	flags.StringVar(&o.scope, "forgejo-scope", "", "admin, user, org:<org> or repo:<owner>/<repo>")
+	flags.StringVar(&o.tokenFile, "forgejo-token-file", "/etc/krunner/forgejo-token", "API token file")
+	flags.StringVar(&o.ForgejoCAFile, "forgejo-ca-file", "", "projected private CA certificate file")
+	if o.maintenance {
+		args = args[1:]
+		flags.StringVar(&o.hook.Operation, "operation", "", "pre-upgrade, pre-delete or test")
+		flags.StringVar(&o.hook.DesiredFile, "desired-file", "", "desired release configuration")
+		flags.DurationVar(&o.hook.Timeout, "timeout", 10*time.Minute, "maintenance deadline")
+	} else {
+		o.controllerFlags(flags)
+	}
+	if err := flags.Parse(args); err != nil {
+		return nil, err
+	}
+	if flags.NArg() != 0 || o.Release == "" || len(validation.IsDNS1123Label(o.Namespace)) != 0 {
+		return nil, errConfig
+	}
+	o.ForgejoURL = strings.TrimRight(strings.TrimSpace(o.ForgejoURL), "/")
+	if o.maintenance {
+		o.hook.Namespace, o.hook.Release = o.Namespace, o.Release
+		if o.hook.Timeout <= 0 || o.hook.DesiredFile == "" {
+			return nil, errConfig
+		}
+		return o, nil
+	}
+	return o, o.validate()
+}
 
-func (s *stringList) Set(value string) error {
-	*s = append(*s, value)
+func (o *options) controllerFlags(f *flag.FlagSet) {
+	f.StringVar(&o.ProvisioningMode, "provisioning-mode", "restricted", "restricted or dynamic")
+	f.StringVar(&o.ServiceAccount, "service-account", "", "controller ServiceAccount name")
+	f.StringVar(&o.ForgejoCAConfigMap, "forgejo-ca-configmap", "", "source of ca.crt")
+	f.StringVar(&o.PluginImage, "plugin-image", "", "digest-pinned plugin image")
+	f.StringVar(&o.RunnerImage, "runner-image", "", "digest-pinned stock Runner image")
+	f.StringVar(&o.BuildKitImage, "buildkit-image", "", "digest-pinned BuildKit image")
+	f.StringVar(&o.egressFile, "extra-egress-file", "", "JSON job egress rules")
+	f.Func("image-pull-secret", "pull Secret name (repeatable)", func(value string) error {
+		if len(validation.IsDNS1123Subdomain(value)) != 0 {
+			return errConfig
+		}
+		o.ImagePullSecrets = append(o.ImagePullSecrets, value)
+		return nil
+	})
+	f.DurationVar(&o.PollInterval, "poll-interval", 2*time.Second, "Forgejo queue poll interval")
+	f.DurationVar(&o.ResyncInterval, "resync-interval", 10*time.Minute, "infrastructure resync interval")
+	f.DurationVar(&o.SweepInterval, "sweep-interval", 5*time.Minute, "remote registration sweep interval")
+}
+
+func (o *options) validate() error {
+	if o.PollInterval < time.Second || o.ResyncInterval <= 0 || o.SweepInterval <= 0 ||
+		(o.ProvisioningMode != "restricted" && o.ProvisioningMode != "dynamic") ||
+		(o.ForgejoCAConfigMap == "") != (o.ForgejoCAFile == "") ||
+		!profile.ValidImageDigest(o.RunnerImage) || !profile.ValidImageDigest(o.PluginImage) ||
+		!profile.ValidImageDigest(o.BuildKitImage) {
+		return errConfig
+	}
+	if o.egressFile != "" {
+		data, err := os.ReadFile(o.egressFile)
+		if err != nil || json.Unmarshal(data, &o.ExtraEgress) != nil {
+			return fmt.Errorf("job egress: %w", errConfig)
+		}
+	}
 	return nil
 }
 
 func main() {
-	var pullSecrets stringList
-	logLevel := flag.String("log-level", "info", "log level: debug, info, warn or error")
-	namespace := flag.String("namespace", "krunner", "namespace for controller resources")
-	forgejoURL := flag.String("forgejo-url", "", "Forgejo base URL")
-	forgejoScope := flag.String("forgejo-scope", "", "Forgejo runner API scope: admin, user, org:<org>, repo:<owner>/<repo>")
-	tokenFile := flag.String("forgejo-token-file", "/etc/krunner/forgejo-token", "file containing the Forgejo access token")
-	pluginImage := flag.String("plugin-image", "", "runner/plugin image pinned by SHA-256 digest")
-	runnerImage := flag.String("runner-image", "", "forgejo-runner image pinned by SHA-256 digest")
-	buildkitImage := flag.String("buildkit-image", "", "BuildKit image pinned by SHA-256 digest")
-	extraEgressFile := flag.String("extra-egress-file", "", "JSON file with extra job egress rules")
-	flag.Var(&pullSecrets, "image-pull-secret", "image pull secret name (repeatable)")
-	reconcileInterval := flag.Duration("reconcile-interval", 2*time.Second, "reconcile interval")
-	flag.Parse()
-
-	if err := logging.Configure(os.Stderr, *logLevel); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		flag.Usage()
+	o, err := parse(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil || logging.Configure(os.Stderr, o.logLevel) != nil {
+		fmt.Fprintln(os.Stderr, errConfig)
 		os.Exit(2)
 	}
-	slog.Debug("log level configured", "configuredLevel", *logLevel)
-
-	if strings.TrimSpace(*namespace) == "" ||
-		strings.TrimSpace(*forgejoURL) == "" ||
-		strings.TrimSpace(*forgejoScope) == "" ||
-		strings.TrimSpace(*tokenFile) == "" ||
-		!imageDigestRE.MatchString(*pluginImage) ||
-		!imageDigestRE.MatchString(*runnerImage) ||
-		!imageDigestRE.MatchString(*buildkitImage) ||
-		*reconcileInterval <= 0 {
-		flag.Usage()
-		os.Exit(2)
-	}
-
-	tokenBytes, err := os.ReadFile(*tokenFile)
-	if err != nil {
-		slog.Error("read forgejo token file", "path", *tokenFile, "error", err)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err = o.run(ctx)
+	cancel()
+	if err != nil && !errors.Is(err, context.Canceled) {
+		slog.Error("controller stopped", "error", err)
 		os.Exit(1)
 	}
-	token := strings.TrimSpace(string(tokenBytes))
-	if token == "" {
-		flag.Usage()
-		os.Exit(2)
-	}
-
-	var extraEgress []networkingv1.NetworkPolicyEgressRule
-	if *extraEgressFile != "" {
-		data, err := os.ReadFile(*extraEgressFile)
-		if err != nil {
-			slog.Error("read extra egress file", "path", *extraEgressFile, "error", err)
-			os.Exit(1)
-		}
-		if err := json.Unmarshal(data, &extraEgress); err != nil {
-			slog.Error("parse extra egress file", "path", *extraEgressFile, "error", err)
-			os.Exit(1)
-		}
-	}
-
-	baseURL := strings.TrimRight(strings.TrimSpace(*forgejoURL), "/")
-	forgejo, err := controller.NewForgejo(baseURL, *forgejoScope, token)
-	if err != nil {
-		slog.Error("configure forgejo client", "error", err)
-		flag.Usage()
-		os.Exit(2)
-	}
-
-	restConfig, err := rest.InClusterConfig()
-	if err != nil {
-		slog.Error("load in-cluster credentials", "error", err)
-		os.Exit(1)
-	}
-	clientset, err := kubernetes.NewForConfig(restConfig)
-	if err != nil {
-		slog.Error("create Kubernetes client", "error", err)
-		os.Exit(1)
-	}
-	dyn, err := dynamic.NewForConfig(restConfig)
-	if err != nil {
-		slog.Error("create dynamic client", "error", err)
-		os.Exit(1)
-	}
-
-	ctrl := controller.New(clientset, dyn, forgejo, controller.Config{
-		Namespace:        *namespace,
-		ForgejoURL:       baseURL,
-		PluginImage:      *pluginImage,
-		RunnerImage:      *runnerImage,
-		BuildKitImage:    *buildkitImage,
-		ImagePullSecrets: []string(pullSecrets),
-		ExtraEgress:      extraEgress,
-	})
-	slog.Debug("controller configured",
-		"namespace", *namespace,
-		"forgejoURL", baseURL,
-		"forgejoScope", *forgejoScope,
-		"pluginImage", *pluginImage,
-		"runnerImage", *runnerImage,
-		"buildkitImage", *buildkitImage,
-		"imagePullSecrets", []string(pullSecrets),
-		"extraEgressRules", len(extraEgress),
-		"reconcileInterval", *reconcileInterval,
-		"logLevel", strings.ToLower(strings.TrimSpace(*logLevel)),
-	)
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	run(ctx, ctrl, *reconcileInterval)
 }
 
-func run(ctx context.Context, ctrl *controller.Controller, interval time.Duration) {
-	reconcile := func(ctx context.Context) {
-		started := time.Now()
-		slog.Debug("reconcile cycle start")
-		if err := ctrl.ReconcileOnce(ctx); err != nil {
-			slog.Error("reconcile failed", "error", err, "duration", time.Since(started))
-			return
-		}
-		slog.Debug("reconcile cycle complete", "duration", time.Since(started))
-	}
-	slog.Info("controller started", "interval", interval)
-	reconcile(ctx)
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			slog.Info("controller stopped")
-			return
-		case <-ticker.C:
-			reconcile(ctx)
+func (o *options) run(ctx context.Context) error {
+	var provider *forgejo.Client
+	if !o.maintenance || o.hook.Operation == "test" {
+		var err error
+		provider, err = forgejo.New(o.ForgejoURL, o.scope, o.tokenFile, o.ForgejoCAFile)
+		if err != nil {
+			return err
 		}
 	}
+	config, err := rest.InClusterConfig()
+	if err != nil {
+		return fmt.Errorf("in-cluster configuration: %w", err)
+	}
+	// A cold reconcile opens several watches and checks both namespace
+	// grants at each launch fence. Avoid serializing these at client-go's 5 QPS.
+	config.QPS, config.Burst = 30, 60
+	client, err := kubernetes.NewForConfig(config)
+	if err != nil {
+		return err
+	}
+	dyn, err := dynamic.NewForConfig(config)
+	if err != nil {
+		return err
+	}
+	if o.maintenance {
+		return controller.Maintenance(ctx, client, dyn, provider, provider, o.hook)
+	}
+	ctrl, err := controller.New(ctx, client, dyn, provider, provider, o.Config)
+	if err != nil {
+		return err
+	}
+	return ctrl.Run(ctx)
 }

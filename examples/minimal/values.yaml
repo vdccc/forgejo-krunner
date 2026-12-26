@@ -1,0 +1,4 @@
+# Replace the endpoint and repository. Supply forgejo-token separately.
+forgejo:
+  url: https://forgejo.example.org
+  scope: repo:owner/project

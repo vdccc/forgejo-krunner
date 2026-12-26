@@ -22,6 +22,12 @@ inputs:
   build_args:
     description: Build arguments as KEY=VALUE lines, or a JSON object of names to values.
     default: ''
+  source:
+    description: Optional public HTTPS repository URL for the OCI source label.
+    default: ''
+  revision:
+    description: Optional full Git commit SHA for the OCI revision label.
+    default: ''
   registry:
     description: Registry host for credentials. Derived from the image when empty.
     default: ''

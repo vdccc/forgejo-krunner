@@ -1,0 +1,32 @@
+forgejo:
+  url: https://forgejo.example.org
+  scope: repo:owner/project
+
+runner:
+  enabled: false
+buildkit:
+  enabled: false
+
+# Use one runs-on label per job. Only image-build has builder credentials.
+runnerPools:
+  checks:
+    label: ubuntu-latest
+    maxConcurrent: 2
+    timeoutSeconds: 900
+  images:
+    label: image-build
+    maxConcurrent: 2
+    buildkitPool: cache
+    job:
+      workspaceSize: 4Gi
+      tmpSize: 512Mi
+      resources:
+        requests: {ephemeral-storage: 2Gi}
+        limits: {ephemeral-storage: 6Gi}
+
+buildkitPools:
+  cache:
+    shards: 2
+    slotsPerShard: 1
+    storageSize: 32Gi
+    cacheRetention: Retain

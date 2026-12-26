@@ -14,7 +14,7 @@ import (
 type upload = grpc.ClientStreamingServer[pb.CopyInChunk, pb.CopyInResponse]
 
 func copyChunks(w *io.PipeWriter, in upload, chunk *pb.CopyInChunk) error {
-	remaining := 256 << 20
+	remaining := job.MaxArchiveBytes
 	for {
 		remaining -= len(chunk.Data)
 		if remaining < 0 {
@@ -56,7 +56,8 @@ func (b *backend) CopyIn(in upload) error {
 		_ = w.CloseWithError(err)
 	}()
 	req := job.Request{Op: "unpack", Path: first.GetDestPath()}
-	err = b.run(in.Context(), first.GetEnvironmentId(), req, remotecommand.StreamOptions{Stdin: r, Stderr: io.Discard})
+	streams := remotecommand.StreamOptions{Stdin: r, Stderr: io.Discard}
+	_, err = b.run(in.Context(), first.GetEnvironmentId(), req, streams)
 	_ = r.Close()
 	select {
 	case inputErr := <-done:
@@ -74,12 +75,45 @@ func (b *backend) CopyIn(in upload) error {
 	return in.SendAndClose(&pb.CopyInResponse{})
 }
 
+func sendArchive(in io.Reader, out grpc.ServerStreamingServer[pb.CopyOutChunk]) error {
+	// Most command files fit in a single small tar. A full-size regular
+	// file can have additional name metadata, padding and two end blocks.
+	const maxWire = job.MaxArchiveBytes + 4096
+	total := 0
+	for {
+		size := 32 << 10
+		if total == 0 {
+			size = 4096
+		}
+		data := make([]byte, size)
+		n, err := io.ReadFull(in, data)
+		total += n
+		if total > maxWire {
+			return status.Error(codes.ResourceExhausted, "job archive too large")
+		}
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return err
+		}
+		if total < 1024 || total%512 != 0 {
+			return status.Error(codes.DataLoss, "incomplete job archive")
+		}
+		if n == 0 {
+			return nil
+		}
+		if sendErr := out.Send(&pb.CopyOutChunk{Data: data[:n]}); sendErr != nil {
+			return sendErr
+		}
+		if err != nil {
+			return nil
+		}
+	}
+}
+
 func (b *backend) CopyOut(req *pb.CopyOutRequest, out grpc.ServerStreamingServer[pb.CopyOutChunk]) error {
-	stdout := writer(func(data []byte) error {
-		return out.Send(&pb.CopyOutChunk{Data: data})
-	})
 	pack := job.Request{Op: "pack", Path: req.SrcPath}
-	err := b.run(out.Context(), req.EnvironmentId, pack, remotecommand.StreamOptions{Stdout: stdout, Stderr: io.Discard})
+	_, err := b.readOutput(out.Context(), req.EnvironmentId, pack, func(in io.Reader) error {
+		return sendArchive(in, out)
+	})
 	if err != nil {
 		return transferError(err)
 	}

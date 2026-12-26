@@ -1,0 +1,215 @@
+{{- define "krunner.controlPodDefaults" -}}
+automountServiceAccountToken: false
+enableServiceLinks: false
+{{- with .Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.controller.nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.controller.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+{{- end }}
+
+{{- define "krunner.controlContainer" -}}
+{{- $requests := dict "cpu" "100m" "memory" "128Mi" -}}
+{{- $limits := dict "cpu" "1" "memory" "512Mi" -}}
+{{- $defaults := dict "requests" $requests "limits" $limits -}}
+image: {{ .Values.images.plugin | quote }}
+command: ["/usr/local/bin/forgejo-krunner-controller"]
+resources:
+  {{- mustMergeOverwrite $defaults .Values.controller.resources | toYaml | nindent 2 }}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+volumeMounts:
+  - name: kube-api-access
+    mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+    readOnly: true
+  - name: config
+    mountPath: /etc/krunner
+    readOnly: true
+{{- end }}
+
+{{- define "krunner.forgejoArgs" -}}
+- --forgejo-url
+- {{ .Values.forgejo.url | quote }}
+- --forgejo-scope
+- {{ .Values.forgejo.scope | quote }}
+- --forgejo-token-file
+- /etc/krunner/forgejo-token
+{{- if .Values.forgejo.caConfigMap }}
+- --forgejo-ca-file
+- /etc/krunner/ca.crt
+{{- end }}
+{{- end }}
+
+{{- define "krunner.controlVolumes" -}}
+{{- $op := .operation -}}
+{{- with .root -}}
+- name: kube-api-access
+  projected:
+    defaultMode: 0440
+    sources:
+      - serviceAccountToken:
+          path: token
+          expirationSeconds: 3600
+      - configMap:
+          name: kube-root-ca.crt
+          items:
+            - key: ca.crt
+              path: ca.crt
+- name: config
+  projected:
+    defaultMode: 0440
+    sources:
+      {{- if eq $op "controller" "test" }}
+      - secret:
+          name: {{ .Values.forgejo.existingSecret.name | quote }}
+          items:
+            - key: {{ .Values.forgejo.existingSecret.key | quote }}
+              path: forgejo-token
+      {{- with .Values.forgejo.caConfigMap }}
+      - configMap:
+          name: {{ . | quote }}
+          items:
+            - key: ca.crt
+              path: ca.crt
+      {{- end }}
+      {{- end }}
+      {{- if eq $op "controller" }}
+      - configMap:
+          name: {{ printf "%s-extra-egress" .Release.Name | quote }}
+          items:
+            - key: egress.json
+              path: egress.json
+      {{- else }}
+      - downwardAPI:
+          items:
+            - path: desired.json
+              fieldRef:
+                fieldPath: metadata.annotations['krunner.forgejo.org/desired']
+      {{- end }}
+{{- end }}
+{{- end }}
+
+{{- include "krunner.validate" . -}}
+{{- $egress := mustToJson .Values.network.extraJobEgress -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-identity" .Release.Name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" . | nindent 4 }}
+immutable: true
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-extra-egress" .Release.Name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+  annotations:
+    {{- include "krunner.annotations" . | nindent 4 }}
+data:
+  egress.json: {{ $egress | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ printf "%s-controller" .Release.Name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "krunner.labels" . | nindent 4 }}
+    app.kubernetes.io/component: "controller"
+  annotations:
+    {{- include "krunner.annotations" . | nindent 4 }}
+spec:
+  replicas: {{ ternary 0 1 .Values.controller.suspended }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "krunner.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "krunner.labels" . | nindent 8 }}
+        app.kubernetes.io/component: "controller"
+      annotations:
+        {{- include "krunner.annotations" . | nindent 8 }}
+        checksum/extra-egress: {{ $egress | sha256sum | quote }}
+        checksum/runner-config: {{ include "krunner.runnerConfig" . | sha256sum | quote }}
+        checksum/grants: {{ include "krunner.desired" . | sha256sum | quote }}
+    spec:
+      serviceAccountName: {{ include "krunner.controllerSA" . | quote }}
+      {{- include "krunner.controlPodDefaults" . | nindent 6 }}
+      containers:
+        - name: controller
+          {{- include "krunner.controlContainer" . | nindent 10 }}
+          args:
+            - --namespace
+            - {{ .Release.Namespace | quote }}
+            - --release
+            - {{ .Release.Name | quote }}
+            - --service-account
+            - {{ include "krunner.controllerSA" . | quote }}
+            - --provisioning-mode
+            - {{ .Values.rbac.mode | quote }}
+            - --log-level
+            - {{ .Values.controller.logLevel | quote }}
+            - --poll-interval
+            - {{ .Values.controller.pollInterval | quote }}
+            - --resync-interval
+            - {{ .Values.controller.resyncInterval | quote }}
+            - --sweep-interval
+            - {{ .Values.controller.sweepInterval | quote }}
+            {{- include "krunner.forgejoArgs" . | nindent 12 }}
+            {{- with .Values.forgejo.caConfigMap }}
+            - --forgejo-ca-configmap
+            - {{ . | quote }}
+            {{- end }}
+            - --plugin-image
+            - {{ .Values.images.plugin | quote }}
+            - --runner-image
+            - {{ .Values.images.runner | quote }}
+            - --buildkit-image
+            - {{ .Values.images.buildkit | quote }}
+            - --extra-egress-file
+            - /etc/krunner/egress.json
+            {{- range .Values.imagePullSecrets }}
+            - --image-pull-secret
+            - {{ .name | quote }}
+            {{- end }}
+          ports:
+            - name: health
+              containerPort: 8080
+          startupProbe:
+            httpGet: {path: /livez, port: 8080}
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /livez, port: 8080}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8080}
+            periodSeconds: 5
+      volumes:
+        {{- include "krunner.controlVolumes" (dict "root" . "operation" "controller") | nindent 8 }}

@@ -1,0 +1,15 @@
+apiVersion: v2
+name: forgejo-krunner
+description: Run trusted Forgejo Actions jobs in ephemeral Kubernetes Pods
+type: application
+home: https://github.com/vdccc/forgejo-krunner
+sources:
+  - https://github.com/vdccc/forgejo-krunner
+keywords:
+  - forgejo
+  - actions
+  - runner
+  - buildkit
+version: 0.0.0-dev
+appVersion: "dev"
+kubeVersion: '>=1.33.0-0'

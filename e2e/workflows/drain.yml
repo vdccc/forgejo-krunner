@@ -1,0 +1,14 @@
+name: Supersede unsupported jobs
+on: workflow_dispatch
+# Forgejo 15 has no public run cancellation API. A newer event in this
+# concurrency group cancels the queued label probes on both versions.
+concurrency:
+  group: label-probes
+  cancel-in-progress: true
+jobs:
+  drain:
+    runs-on: release-only
+    steps:
+      - run: |
+          test -z "${BUILDKIT_HOST+x}"
+          echo "krunner proof: $GITHUB_RUN_ID"

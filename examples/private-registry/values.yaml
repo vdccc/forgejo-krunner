@@ -1,0 +1,23 @@
+# Adapt the in-cluster HTTPS fixture to your Service, Pods and issuing CA.
+forgejo:
+  url: https://forgejo.fixture.svc
+  scope: repo:krunnerci/smoke
+  caConfigMap: forgejo-ca
+
+# Pre-create this pull Secret in the control namespace. Seed the job namespace
+# before upgrading with --set runner.paused=false. No credentials in values.
+imagePullSecrets:
+  - name: registry
+runner:
+  paused: true
+
+network:
+  extraJobEgress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: fixture}
+          podSelector:
+            matchLabels: {app: forgejo}
+      # Service port 443 routes to targetPort 8443 on the selected Pods.
+      ports:
+        - {protocol: TCP, port: 8443}
