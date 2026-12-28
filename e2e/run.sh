@@ -44,6 +44,8 @@ isolate_clients() {
     export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
     export GOTOOLCHAIN=local GOENV=off DOCKER_CONFIG="$WORK/docker" DOCKER_HOST=unix:///var/run/docker.sock
+    # Keep downloaded modules removable with the disposable workspace.
+    export GOMODCACHE="$WORK/modcache" GOFLAGS=-modcacherw
     export HELM_CONFIG_HOME="$WORK/helm/config" HELM_DATA_HOME="$WORK/helm/data" HELM_CACHE_HOME="$WORK/helm/cache"
     export HELM_REGISTRY_CONFIG="$HELM_CONFIG_HOME/registry/config.json"
     export NO_PROXY="127.0.0.1,localhost,forgejo.fixture.svc${NO_PROXY:+,$NO_PROXY}"
