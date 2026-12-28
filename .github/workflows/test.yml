@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Install lint and sandbox tools
+      - name: Install golangci-lint
         working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
@@ -29,9 +29,27 @@ jobs:
           echo '9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758  lint.tgz' | sha256sum -c
           tar -xzf lint.tgz golangci-lint-2.16.0-linux-amd64/golangci-lint
           echo "$RUNNER_TEMP/golangci-lint-2.16.0-linux-amd64" >> "$GITHUB_PATH"
+      - name: Install Bubblewrap
+        run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y bubblewrap
-          bwrap --unshare-user --ro-bind / / /bin/true
+      - name: Enable and verify Bubblewrap user namespaces
+        run: |
+          set -euo pipefail
+          # Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor.
+          if [[ $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null) == 1 ]]; then
+            sudo install -D /usr/bin/bwrap /opt/krunner/bin/bwrap
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile krunner-bwrap /opt/krunner/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            export PATH="/opt/krunner/bin:$PATH"
+            echo /opt/krunner/bin >> "$GITHUB_PATH"
+          fi
+          bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc /bin/true
       - name: Check Go toolchain and dependency boundaries
         run: |
           set -euo pipefail
