@@ -122,6 +122,40 @@ func assertProjection(t *testing.T, spec *v1.PodSpec, key string) {
 	t.Fatal("Runner must use one reservation for config and token")
 }
 
+func TestRunnerJobNamespacePinnedAtLaunch(t *testing.T) {
+	f := newReservationFixture(t)
+	reservedNamespace := f.pool.Namespace
+	r := f.bind(t)
+	f.pool.Namespace = "new-jobs"
+	if err := f.store.Start(t.Context(), r); !errors.Is(err, core.ErrConflict) {
+		t.Fatal("namespace change before launch must invalidate the reservation")
+	}
+	f.pool.Namespace = reservedNamespace
+	if err := f.store.Start(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+
+	f.pool.Namespace = "new-jobs"
+	pods := f.client.CoreV1().Pods("control")
+	pod, err := pods.Get(t.Context(), r.Key, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pod.Annotations[JobNamespaceAnnotation] != reservedNamespace ||
+		pod.Annotations[ReservationUIDAnnotation] != r.UID {
+		t.Fatal("runner did not retain the reserved job namespace and reservation UID")
+	}
+	if _, ok := f.secret(t, r.Key).Annotations[JobNamespaceAnnotation]; ok {
+		t.Fatal("runner display metadata leaked onto the reservation")
+	}
+
+	delete(pod.Annotations, JobNamespaceAnnotation)
+	if _, err := pods.Update(t.Context(), pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	f.observed(t, core.Running)
+}
+
 func TestLaunchSnapshotPreserved(t *testing.T) {
 	f := newReservationFixture(t)
 	pod, e := f.start(t)

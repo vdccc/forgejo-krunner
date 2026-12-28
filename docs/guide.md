@@ -132,6 +132,14 @@ Stock Forgejo Runner **v13.3.0** claims one attempt by handle and interprets the
 
 The job runs as UID 1000 with a read-only root filesystem, writable `/shared` and `/tmp`, and no Kubernetes token. The Ubuntu image includes Bash, Git, curl, Node.js 24, `buildctl`, `crane` 0.22.1 and Helm 3.20.2. Bake other tools into a [matching image](../charts/forgejo-krunner/README.md#custom-job-images); there is no runtime `sudo` or `apt install`. Use shell, JavaScript or compatible composite actions. Workflow image overrides, service containers, added capabilities and Docker actions are unsupported.
 
+## Inspect a live attempt
+
+The runner Pod lives in the controller namespace. Its `runner` container reports Forgejo Runner diagnostics; the `plugin` restartable init container reports environment and command activity. Job Pods live in the pool's job namespace. Their `main` container waits for exec requests, so its logs are not a workflow transcript. Open the run in **Forgejo Actions** for workflow output and results.
+
+For a read-only Kubernetes view, allow `list` and `watch` on Pods in both namespaces and on `runnerpools` and `buildkitpools` in the controller namespace. To follow diagnostics, also allow `get` on Pods and `pods/log` in the controller namespace. No Secret access, `pods/exec` permission or Forgejo token is needed. Treat diagnostics as sensitive. This view is live only: once cleanup removes the Pods, their logs are no longer available through the Pod API.
+
+Older images still expose Pod and pool status and existing diagnostics. After you roll out the updated controller, new runner Pods carry `krunner.forgejo.org/job-namespace`, the job namespace pinned for that attempt even if the pool changes. This annotation is for display, not proof of ownership. After you roll out the updated plugin image, command events include a `command_id` local to that plugin process. It is not a workflow step number, and a command exit does not tell you whether the job succeeded.
+
 ## Install from source
 
 Use a clean checkout of one reviewed revision with both Dockerfiles and packaging scripts. The source chart deliberately leaves the two first-party digests empty. Use Bash, Docker Buildx, Git, jq, Node 24 and Helm 3.20.2. Log in to a registry you control and set `REGISTRY_PATH` to its host and lowercase owner, without a scheme. **The following build pushes images** to that registry, not a chart. Create the namespace and API Secret as in [Install](#install) first.

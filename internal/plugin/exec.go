@@ -10,6 +10,8 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	pb "code.forgejo.org/forgejo/runner/v13/act/plugin/proto/v1alpha"
 	"github.com/vdccc/forgejo-krunner/internal/job"
@@ -22,20 +24,40 @@ import (
 	"k8s.io/client-go/transport/spdy"
 )
 
+var commandSequence atomic.Uint64
+
+type submission struct {
+	pod     *v1.Pod
+	id      uint64
+	started time.Time
+}
+
+func beginSubmission(p *v1.Pod, op string) submission {
+	s := submission{pod: p}
+	if op == "exec" {
+		s.id = commandSequence.Add(1)
+		s.started = time.Now()
+		slog.Info("command started", "pod", p.Name, "command_id", s.id)
+	}
+	return s
+}
+
 // Only the launcher name belongs in the Kubernetes request URI. Even POST
 // encodes command arguments in the query string, visible in API audit logs.
-func (b *backend) run(ctx context.Context, id string, req job.Request, streams remotecommand.StreamOptions) (*v1.Pod, error) {
+func (b *backend) run(
+	ctx context.Context, id string, req job.Request, streams remotecommand.StreamOptions,
+) (submission, error) {
 	clean := path.Clean(req.Path)
 	if clean != job.Root && !strings.HasPrefix(clean, job.Root+"/") {
-		return nil, status.Error(codes.InvalidArgument, "path outside /shared; configure container.workdir_parent: shared/workdir")
+		return submission{}, status.Error(codes.InvalidArgument, "path outside /shared; configure container.workdir_parent: shared/workdir")
 	}
 	p, err := b.lookup(ctx, id)
 	if err != nil {
-		return nil, err
+		return submission{}, err
 	}
 	var input bytes.Buffer
 	if err := json.NewEncoder(&input).Encode(req); err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid launcher request")
+		return submission{}, status.Error(codes.InvalidArgument, "invalid launcher request")
 	}
 	if streams.Stdin == nil {
 		streams.Stdin = &input
@@ -52,25 +74,26 @@ func (b *backend) run(ctx context.Context, id string, req job.Request, streams r
 	u := endpoint.VersionedParams(opts, scheme.ParameterCodec).URL()
 	transport, upgrader, err := spdy.RoundTripperFor(b.config)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "initialize Kubernetes transport")
+		return submission{}, status.Error(codes.Internal, "initialize Kubernetes transport")
 	}
 	exec, err := remotecommand.NewSPDYExecutorRejectRedirects(transport, upgrader, http.MethodPost, u)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "initialize Kubernetes exec")
+		return submission{}, status.Error(codes.Internal, "initialize Kubernetes exec")
 	}
-	return p, exec.StreamWithContext(ctx, streams)
+	s := beginSubmission(p, req.Op)
+	return s, exec.StreamWithContext(ctx, streams)
 }
 
 // client-go can ignore output writer errors, and its pumps can outlive
 // StreamWithContext on cancellation. Only this goroutine may call gRPC Send.
-func (b *backend) readOutput(ctx context.Context, id string, req job.Request, read func(io.Reader) error) (*v1.Pod, error) {
+func (b *backend) readOutput(ctx context.Context, id string, req job.Request, read func(io.Reader) error) (submission, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	r, w := io.Pipe()
-	var p *v1.Pod
+	var s submission
 	var streamErr error
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		p, streamErr = b.run(ctx, id, req, remotecommand.StreamOptions{Stdout: w, Stderr: io.Discard})
+		s, streamErr = b.run(ctx, id, req, remotecommand.StreamOptions{Stdout: w, Stderr: io.Discard})
 		_ = w.Close()
 	})
 	err := read(r)
@@ -78,9 +101,9 @@ func (b *backend) readOutput(ctx context.Context, id string, req job.Request, re
 	cancel()
 	wg.Wait()
 	if streamErr != nil {
-		return p, streamErr
+		return s, streamErr
 	}
-	return p, err
+	return s, err
 }
 
 func terminal(result job.ExecResult) *pb.ExecOutput {
@@ -109,28 +132,37 @@ func (b *backend) Exec(req *pb.ExecRequest, out grpc.ServerStreamingServer[pb.Ex
 		return out.Send(&pb.ExecOutput{Output: &pb.ExecOutput_Data{Data: chunk}})
 	}
 	var result job.ExecResult
-	p, err := b.readOutput(out.Context(), req.EnvironmentId, cmd, func(in io.Reader) error {
+	s, err := b.readOutput(out.Context(), req.EnvironmentId, cmd, func(in io.Reader) error {
 		var err error
 		result, err = job.DecodeExec(in, emit)
 		return err
 	})
-	if p == nil {
+	if s.pod == nil {
 		if canceled := out.Context().Err(); canceled != nil {
 			b.cleanup(req.EnvironmentId)
 			return canceled
 		}
 		return err // No command was submitted.
 	}
-	if err == nil && out.Context().Err() == nil && out.Send(terminal(result)) == nil {
+	return b.finishCommand(out, s, result, err)
+}
+
+func (b *backend) finishCommand(
+	out grpc.ServerStreamingServer[pb.ExecOutput], s submission, result job.ExecResult, err error,
+) error {
+	delivered := err == nil && out.Context().Err() == nil && out.Send(terminal(result)) == nil
+	ms := time.Since(s.started).Milliseconds()
+	if delivered {
 		if result.LaunchFailed {
-			slog.Info("command launch failed", "pod", p.Name)
+			slog.Info("command launch failed", "pod", s.pod.Name, "command_id", s.id, "duration_ms", ms)
 			return nil
 		}
-		slog.Info("command completed", "pod", p.Name, "exit", result.ExitCode)
+		slog.Info("command completed", "pod", s.pod.Name, "command_id", s.id, "duration_ms", ms, "exit", result.ExitCode)
 		return nil
 	}
+	slog.Info("command interrupted", "pod", s.pod.Name, "command_id", s.id, "duration_ms", ms)
 	// Closing SPDY alone cannot guarantee termination of a silent command.
-	b.discard(p)
+	b.discard(s.pod)
 	if err := out.Context().Err(); err != nil {
 		return err
 	}

@@ -115,6 +115,7 @@ func (s *Store) runnerPod(secret *v1.Secret, p *LaunchInputs, e core.Execution) 
 		},
 	}
 	pod.Annotations[ReservationUIDAnnotation] = e.UID
+	pod.Annotations[JobNamespaceAnnotation] = p.Namespace
 	profile.MountTrust(&pod.Spec, &pod.Spec.Containers[0], p.TrustBundle)
 	return pod, nil
 }

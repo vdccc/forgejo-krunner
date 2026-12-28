@@ -34,6 +34,7 @@ const (
 	ImageAnnotation          = prefix + "image"
 	PoolGenerationAnnotation = prefix + "pool-generation"
 	ReservationUIDAnnotation = prefix + "reservation-uid"
+	JobNamespaceAnnotation   = prefix + "job-namespace"
 	LaunchAnnotation         = prefix + "launch"
 	StartedAnnotation        = prefix + "started"
 	DeadlineAnnotation       = prefix + "deadline"
